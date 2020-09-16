@@ -1,0 +1,964 @@
+\documentclass[a4paper,10pt]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage{amssymb}
+\usepackage{amsmath}
+\usepackage{graphicx} 
+\usepackage{float}
+%\usepackage{wrapfig}
+\usepackage{xcolor}
+\usepackage{natbib}
+\usepackage{geometry}
+\usepackage{hyperref}
+\usepackage{times}
+\usepackage{verbatim}
+
+
+\geometry{left=2cm,top=2.5cm,right=2cm,bottom=2.5cm}
+
+\title{Notes on the implementation of spectral element method (SEM) for numerical modeling and full waveform inversion}
+\author{Pengliang Yang\\
+Email: ypl.2100@gmail.com}
+\date{March 1st, 2018}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+ This tutorial is dedicated to spectral element method (SEM) for (visco-)elastic seismic wave equation based on \cite{Komatitsch_1999_ISE,Komatitsch_2002_SSG1} and \citet{Fichtner_2011_FSW,Igel_2017_CSI}. The software \verb|libc_SEM| using message passing interface (MPI) and C programming language gives the pratical implementation of SEM for numerical modeling and full waveform inversion in 2D. \footnote{The materials extracted from different publications are slightly adapted for the consistency.}
+\end{abstract}
+
+\tableofcontents
+
+\section{Introduction}
+
+Spectral element method (SEM) is a specific form of finite element method (FEM), where the mass matrix can be trivally inverted thanks to its diagonal matrix structure, achieved by using  a specific set of basis functions inside the elements—Lagrange polynomials—combined with an interpolation scheme based upon the Gauss–Lobatto–Legendre (GLL) collocation points. The use of Lagrange polynomial specified by GLL points leads to exact interpolation on collocation points with spectral convergence properties. The scheme can be explicitly and efficiently extrapolated just like finite-difference or pseudospectral implementations, without the need to solve a large linear system of equations.
+
+\section{SEM in 1D \citep{Igel_2017_CSI}}
+
+\subsection{SEM/FEM for 1D elastic wave equation}
+
+Let us start from 1D elastic wave equation:
+\begin{equation}
+ \rho \partial_t^2 u=\partial_x (\mu \partial_x u)+f
+\end{equation}
+where the displacement $u$, external force $f$, mass density $\rho$, and shear modulus $\mu$ depend on $x$ and $t$. The stress-free boundary condition (also referred to as free surface boundary condition) implies the vanishing of the traction perpendicular to the free surface $\sigma_{ij} n_j=0$ ($\boldsymbol{\sigma} \cdot \mathbf{n}=\mathbf{T}=0$) with $n_j$ being the normal vector. Due to stress-strain relation ($\sigma_{ij}=c_{ijkl}\epsilon_{kl}$), we have 
+\begin{equation}
+ \mu \partial_x u(x,t)|_{x=0,L}=0
+\end{equation}
+
+Multiplying a test function $v(x)$ on the both sides of the wave equation and then integrate over computing domain $\Omega=[0,L]$:
+\begin{equation}
+ \int_\Omega v \rho \partial_t^2 u \mathrm{d}x -\int_\Omega v \partial_x (\mu\partial_x u) \mathrm{d}x=\int_\Omega v f \mathrm{d}x
+\end{equation}
+After integration by parts, it becomes
+\begin{equation}
+ \int_\Omega v \rho \partial_t^2 u \mathrm{d}x +\int_\Omega \mu\partial_x v \partial_x u \mathrm{d}x=\int_\Omega v f \mathrm{d}x
+\end{equation}
+allowing for the boundary condition $\partial_x u(x,t)|_{x=0}=\partial_x u(x,t)|_{x=L}=0$.
+
+We approximate displacement field by a finite superposition of $N+1$ basis functions $\phi_i(x)$ with $i = 0, . . . , N$ weighted by time-dependent coefficients $u_i (t)$
+\begin{equation}
+ u(x,t)\approx \bar{u}(x,t)=\sum_{i=0}^{N} u_i(t) \phi_i(x)
+\end{equation}
+In addition, we make another important step by using as test functions the same functions that are used to approximate our unknown fields (Galerkin principle, $v(x)=\phi_j(x)$), yielding
+\begin{equation}
+ \int_\Omega \phi_j\rho \partial_t^2 \bar{u} \mathrm{d}x +\int_\Omega \mu\partial_x \phi_j \partial_x \bar{u} \mathrm{d}x=\int_\Omega \phi_j f \mathrm{d}x.
+\end{equation}
+That is,
+\begin{equation}
+\sum_{i=0}^{N} \partial_t^2  u_i \underbrace{ \int_\Omega \rho \phi_j\phi_i \mathrm{d}x }_{M_{ji}}
++\sum_{i=0}^{N} u_i \underbrace{\int_\Omega \mu\partial_x \phi_j \partial_x \phi_i \mathrm{d}x}_{K_{ji}}
+=\underbrace{\int_\Omega \phi_j f \mathrm{d}x}_{f_j}.
+\end{equation}
+which reads in matrix
+\begin{equation}\label{eq:matrixform}
+ \mathbf{M} \partial_t^2 \mathbf{u}(t) + \mathbf{K} \mathbf{u}(t)= \mathbf{f}(t)
+\end{equation}
+with the matrix matrix $\mathbf{M}$, stiffness matrix $\mathbf{K}$ and the source vector $\mathbf{f}$ being specified by
+\begin{equation}
+ M_{ji}=\int_\Omega \rho \phi_j \phi_i \mathrm{d}x; \qquad\qquad\\
+ K_{ji}=\int_\Omega \mu \partial_x \phi_j \partial_x\phi_i \mathrm{d}x; \qquad \qquad\\
+ f_j=\int_\Omega \phi_j f(x,t) \mathrm{d}x
+\end{equation}
+
+\subsection{Dividing computing domain into elements}
+
+We divide the domain $\Omega$ into $n_e$  subdomains $\Omega_e$, i.e., $\Omega=\bigcup_{e=1}^{n_e} \Omega_e$:
+\begin{equation}
+\sum_{i=0}^{N} \partial_t^2  u_i \sum_{e=1}^{n_e} \underbrace{\int_{\Omega_e} \rho \phi_j\phi_i \mathrm{d}x }_{M_{ji}^e} 
++\sum_{i=0}^{N} u_i \sum_{e=1}^{n_e} \underbrace{\int_{\Omega_e} \mu\partial_x \phi_j \partial_x \phi_i \mathrm{d}x}_{K_{ji}^e}
+= \sum_{e=1}^{n_e} \underbrace{\int_{\Omega_e} \phi_j f \mathrm{d}x}_{f_j^e}.
+\end{equation}
+Instead of defining basis functions in $\Omega$  we now restrict them to reside inside the elements $\Omega_e$:
+\begin{equation}
+ \bar{u}(x,t)|_{x\in \Omega_e}=\sum_{i=0}^{N} u_i^e(t) \phi_i^e(x)
+\end{equation}
+ Down to elemental level, we still have 
+\begin{equation}
+\sum_{i=0}^{N} \partial_t^2  u_i \underbrace{\int_{\Omega_e} \rho \phi_j\phi_i \mathrm{d}x}_{M_{ji}^e} 
+ +\sum_{i=0}^{N} u_i  \underbrace{\int_{\Omega_e} \mu\partial_x \phi_j \partial_x \phi_i \mathrm{d}x}_{K_{ji}^e}=\underbrace{\int_{\Omega_e} \phi_j f \mathrm{d}x}_{f_j^e}.
+\end{equation}
+with the matrix representation
+\begin{equation}
+ \mathbf{M}^e \partial_t^2 \mathbf{u}^e(t) + \mathbf{K}^e \mathbf{u}^e(t)= \mathbf{f}^e(t)
+\end{equation}
+where $\mathbf{u}^e$, $\mathbf{K}^e$, $\mathbf{M}^e$, and $\mathbf{f}^e$ are  the coefficients of the unknown displacement inside the element,  stiffness and mass matrices with information on the density and elastic parameters, and the forces, respectively. The sizes of the elemental vectors and matrices in this system are: $\mathbf{u}^e \in \mathbb{R}^{N+1}$, 
+$\mathbf{K}^e \in \mathbb{R}^{(N+1) \times (N+1)}$, $\mathbf{M}^e \in \mathbb{R}^{(N+1) \times (N+1)}$, $\mathbf{f}^e \in \mathbb{R}^{N+1}$.
+
+\subsection{From physical domain to reference space}
+
+Thanks to the chain rule, for any function $h(x)$ the integration can be computed by moving from the physical coordinate $x$ to a reference coordinate $\xi$ within the reference interval 
+$ [-1,1]$:
+\begin{equation}
+ \int_{\Omega_e} h(x) \mathrm{d}x= \int_{-1}^1 h(x(\xi)) J_e \mathrm{d}\xi, J_e=\frac{\mathrm{d} x}{\mathrm{d} \xi}
+\end{equation}
+where $x$ and $\xi$ can be switched from one to the other
+\begin{equation}
+ x:=x(\xi)=h_e \frac{\xi+1}{2}+x_e, \qquad \xi:=\xi(x)=2\frac{x-x_e}{h}-1.
+\end{equation}
+The Jacobian $J_e$ and its inverse $J_e^{-1}$ can then be easily computed, that is,
+\begin{equation}
+ J_e=\frac{\mathrm{d}x}{\mathrm{d}\xi}=\frac{h_e}{2}, J_e^{-1}=\frac{\mathrm{d}\xi}{\mathrm{d}x}=\frac{2}{h_e}.
+\end{equation}
+We then have
+\begin{equation}
+ \begin{split}\label{eq:refspace}
+M_{ji}^e =&\int_{-1}^1 \rho[x(\xi)] \phi_j[x(\xi)]\phi_i [x(\xi)] \frac{\mathrm{d}x}{\mathrm{d}\xi} \mathrm{d}\xi,\\
+K_{ji}^e =& \int_{-1}^1 \mu[x(\xi)]\partial_\xi \phi_j[x(\xi)] \partial_\xi \phi_i[x(\xi)] (\frac{\mathrm{d}\xi}{\mathrm{d}x})^2 \frac{\mathrm{d}x}{\mathrm{d}\xi} \mathrm{d}\xi,\\
+f_j^e =& \int_{-1}^1 \phi_j[x(\xi)] f(x(\xi),t) \frac{\mathrm{d}x}{\mathrm{d}\xi} \mathrm{d}\xi.
+\end{split}
+\end{equation}
+
+
+
+\subsection{Basis function using Lagrange polynomial}
+
+We choose the Lagrange polynomial as the basis function $\phi_i$:
+\begin{equation}
+ \phi_j(\xi)=\prod_{i=0,j\neq i}^{N}\frac{\xi-\xi_i}{\xi_j-\xi_i}, \qquad i,j=0,\ldots,N
+\end{equation}
+where  $\xi_i $ are arbitary fixed points within $[-1,1]$, while $N$ indicates the order the Lagrange polynomial. Note that $\phi_j(\xi_i)=0 (j\neq i)$ and $\phi_j(\xi_j)=1$, the Lagrange polynomial has the cardinal interpolation property
+\begin{equation}
+ \phi_j(x_i)=\delta_{ij}.
+\end{equation}
+Further, the derivative of $j^{th}$ Lagrange polynomial at $i^{th}$ point $\phi_j(\xi_i)$ can be computed
+\begin{equation}
+\phi_j(\xi_i)_{(i\ne j)}=\frac{1}{\xi_j-\xi_i} \prod^N_{\substack{k=0 \\ k\ne i \\ k\ne j}} \frac{\xi_i-\xi_k}{\xi_j-\xi_k}  \qquad
+\phi_j(\xi_j)=\sum^N_{k=0} \frac{1}{\xi_j-\xi_k} 
+\end{equation} 
+
+
+\subsection{Integration point \& Gauss-Lobatto-Legendre quadrature}
+
+The polynomials $p_n(x)$ (of degree $n$) and $p_m(x)$ (of degree $m$) are said to be orthogonal when any of their mutual projections satisfies
+\begin{equation}
+ \int_a^b w(x) p_n(x) p_m(x) \mathrm{d}x=A_{n} \delta_{mn}, x\in [a,b]
+\end{equation}
+where $w(x)$ denotes a positive weighting function, and $A_n$ is a normalisation constant.
+The two families that are most relevant in the context of the spectral-element method are the Legendre polynomials and the Lobatto polynomials.
+
+Legendre polynomials, denoted by $L_n (x)$, are orthogonal with respect to the flat integration weight $ w(x) = 1$ and the integration interval $[-1,1]$, i.e., 
+\begin{equation}
+\int_{-1}^1 L_n(x) L_m(x) \mathrm{d}x=A_{n} \delta_{mn}, \quad
+ L_n(x)=\frac{1}{2^n n!} \frac{\mathrm{d} }{\mathrm{d} x}(x^2-1)^n
+\end{equation}
+Legendre polynomial can be defined by the following recursion relation with $L_0(x)=1$ and $L_1(x)=x$:
+\begin{equation}
+ L_{n+1}(x)=\frac{1}{n+1}\big( (2n+1) x L_n(x)-n L_{n-1}(x)\big)
+\end{equation}
+
+Lobatto polynomials, $Lo_n (x)$, are defined in terms of the Legendre polynomials $ Lo_n(x)=\frac{d}{\mathrm{d}x} L_{n+1}(x)$. The Lobatto polynomials are the family that is orthogonal with respect to the integration weight $w(x) = 1-x^2$ and the integration interval $[-1,1]$, i.e.,
+\begin{equation}
+\int_{-1}^1 (1-x^2) Lo_n(x) Lo_m(x) \mathrm{d}x=A_{n} \delta_{mn}.
+\end{equation}
+
+
+SEM employs Gauss-Lobato-Legendre (GLL) integration points for Lagrange polynomial, leading to the diagonal mass matrix for efficient matrix inversion through explicit time integration. GLL points $\xi_j (0\leq j \leq N)$ are roots of the polynomial: 
+\begin{equation}
+ (1-\xi^2)L'_N(\xi)= (1-\xi^2)Lo_N(\xi)=0
+\end{equation} 
+A big advantage of GLL points is the application of Gauss-Lobatto-Legendre quadrature for spatial integration:
+\begin{equation}
+ \int^1_{-1} f(\xi)\mathrm{d}\xi \approx \int^1_{-1} \sum^N_{j=0} f(\xi_j)\phi_j(\xi) \mathrm{d}\xi
+ = \sum^N_{j=0} f(\xi_j) \underbrace{\int^1_{-1}\phi_j(\xi) \mathrm{d}\xi}_{ \omega_j} =\sum^N_{j=0} f(\xi_j) \omega_j
+\end{equation}
+where  $\omega_j=\int^1_{-1}\phi_j(\xi)\mathrm{d}\xi$ denote the weights associated with the GLL point $\xi_j$. 
+Both GLL points and the associated weights have analytical solutions:
+\begin{equation}\label{eq_GLL_weights}
+\begin{split}
+x_0=&-1, x_{N}=1, x_i=\mbox{roots of } L_N'(x);\\
+ \omega_j=&\frac{2}{N(N+1)} \frac{1}{[L_N(\xi_j)]^2} \;\;\; (\forall \xi_j \ne \pm 1)\; ; \;\;\;\;\;\; \omega_j=\frac{2}{N(N+1)} \;\;\; (\xi_j=\pm 1) 
+ \end{split}
+\end{equation}
+Thus, equation \eqref{eq:refspace} reads
+\begin{equation}
+\begin{split}
+M_{ji}^e =& \int_{-1}^1 \rho[x(\xi)] \phi_j[x(\xi)]\phi_i [x(\xi)] \frac{\mathrm{d}x}{\mathrm{d}\xi} \mathrm{d}\xi 
+         =  \omega_j\rho(\xi)\delta_{ij} \frac{\mathrm{d}x}{\mathrm{d}\xi} \bigg|_{\xi=\xi_j},\\
+K_{ji}^e =& \int_{-1}^1 \mu[x(\xi)]\partial_\xi \phi_j[x(\xi)] \partial_\xi \phi_i[x(\xi)] (\frac{\mathrm{d} \xi}{\mathrm{d}x})^2 \frac{\mathrm{d}x}{\mathrm{d}\xi} \mathrm{d}\xi
+         =  \sum_{k=0}^{N} \omega_k \mu(\xi)\partial_\xi \phi_j(\xi) \partial_\xi \phi_i(\xi) (\frac{\mathrm{d} \xi}{\mathrm{d}x})^2 \frac{\mathrm{d}x}{\mathrm{d}\xi} \bigg|_{\xi=\xi_k},\\
+f_j^e    =& \int_{-1}^1 \phi_j[x(\xi)] f(x(\xi),t) \frac{\mathrm{d}x}{\mathrm{d}\xi} \mathrm{d}\xi
+         =\omega_j f(\xi,t) \frac{\mathrm{d}x}{\mathrm{d}\xi} \bigg|_{\xi=\xi_j}.
+\end{split} 
+\end{equation}
+where the cardinal interpolation property of the Lagrange polynomial $\phi_j(\xi_i)= \delta_{ij}$ has been utilized. Due to property of Kronecker delta, $M_{ji}^e=0$ for all $j\ne i$. In other words, the mass matrix is diagonal, and the diagonal terms are  $ M_{jj}^e=\omega_j \rho(\xi_j) \frac{\mathrm{d}x}{\mathrm{d}\xi} |_{\xi=\xi_j}$. Note that the stiffness matrix is not diagonal. Keep in mind that the source is injected at specific location, that is, $f(x,t)=s(t)\delta(x-x_s)$, where $s(t)$ is the source time function. When transferring from physical coordinate $x$ to reference coordinate $\xi$, we have $\delta (x-x_s)=\frac{1}{J_e}\delta(\xi-\xi_s)$, leading to 
+\begin{equation}
+\begin{split}
+ f_j^e =& \int_{-1}^1 \phi_j[x(\xi)] f(x(\xi),t) J_e \mathrm{d}\xi =s(t)\int_{-1}^1 \phi_j[x(\xi)] \frac{1}{J_e}\delta(\xi-\xi_s) J_e \mathrm{d}\xi\\
+ =&s(t) \underbrace{\phi_j[x(\xi_s)]}_{w_j'}\int_{-1}^1  \delta(\xi-\xi_s)\mathrm{d}\xi =w_j' s(t)
+ \end{split}
+\end{equation}
+where the weight $w_j'$ must be computed through Lagrange interpolation evaluated at source location $x_s$.
+
+The accuracy of spectral-element solutions is controlled by both the size of the elements and the degree of the Lagrange polynomials. Decreasing the size of the elements and increasing the polynomial degree will mostly lead to higher accuracy. However, the maximum degree is very limited by the CFL stability condition and the available computational resources. This is because the distance between the first two GLL points decreases as $O(N-2)$, i.e. quadratically with increasing degree. Thus, choosing $N\ge 8$ usually results in unreasonably small step lengths. On the other hand, by choosing $N < 4$ one sacrifices much of the accuracy of the spectral-element method. A compromise based on experience, is to use polynomial degrees between 4 and 7. One should use at least 5 grid points per minimum wavelength in order to obtain accurate solutions when the propagation distance is on the order of 10 to 50 wavelengths.
+
+
+\subsection{Global assembly}
+
+The classic FEM/SEM assumes continuity of the solution fields at the element boundaries. Therefore, we simply need to add up the elemental solutions at the corresponding boundary collocation points. In the spectral-element, method each element boundary thus only has one value. For a system with $n_e$ elements and given polynomial order $N$, the global number of collocation points $n_g$ of our system is $n_g = n_e \times N + 1$.  Assume $n_e=3$, $N=2$. Since the diagonal elements of the mass matrix are allowed to be stored in a vector, we obtain the global  mass matrix vector as
+\begin{equation}
+ \mathbf{M}=\begin{bmatrix}
+               M_{1,1}^1\\
+               M_{2,2}^1\\
+               M_{3,3}^1\\
+               0\\
+               0\\
+               0\\
+               0
+              \end{bmatrix}+\begin{bmatrix}
+               0\\
+               0\\
+               M_{1,1}^2\\
+               M_{2,2}^2\\
+               M_{3,3}^2\\
+               0\\
+               0
+              \end{bmatrix}+\begin{bmatrix}
+               0\\
+               0\\
+               0\\
+               0\\
+               M_{1,1}^3\\
+               M_{2,2}^3\\
+               M_{3,3}^3
+              \end{bmatrix}=\begin{bmatrix}
+               M_{1,1}^1\\
+               M_{2,2}^1\\
+               M_{3,3}^1+ M_{1,1}^2\\
+               M_{2,2}^2\\
+               M_{3,3}^2+ M_{1,1}^3\\
+               M_{2,2}^3\\
+               M_{3,3}^3
+              \end{bmatrix}
+\end{equation}
+Similarly, we obtain the global stiffness matrix
+\begin{equation}
+ \mathbf{K}=\begin{bmatrix}
+               K_{1,1}^1 & K_{1,2}^1 & K_{1,3}^1 & 0 &0 &0 & 0\\
+               K_{2,1}^1 & K_{2,2}^1 & K_{2,3}^1 & 0 &0 &0 & 0\\
+               K_{3,1}^1 & K_{3,2}^1 & K_{3,3}^1+ K_{1,1}^1 & K_{1,2}^1 & K_{1,3}^1 & 0 & 0\\
+               0	 &	0    & K_{2,1}^1 & K_{2,2}^1 & K_{2,3}^1 & 0 & 0\\
+               0	 &	0    & K_{3,1}^1 & K_{3,2}^1 & K_{3,3}^1+ K_{1,1}^1 & K_{1,2}^1 & K_{1,3}^1 \\
+               0	 &	0    & 0	 & 0 	     & K_{2,1}^1 & K_{2,2}^1 & K_{2,3}^1 \\
+               0	 &	0    & 0	 & 0 	     & K_{3,1}^1 & K_{3,2}^1 & K_{3,3}^1
+              \end{bmatrix}
+\end{equation}
+and the source vector 
+\begin{equation}
+ \mathbf{f}=\begin{bmatrix}
+               f_1^1\\
+               f_2^1\\
+               f_3^1+f_1^2\\
+               f_2^2\\
+               f_3^2+ f_1^3\\
+               f_2^3\\
+               f_3^3
+              \end{bmatrix}
+\end{equation}
+We end up with a system of equations for $n_g=n_e\times N+1$ coefficients for the displacement $\mathbf{u}_g$, where $N$ is the interpolation order and $n_e$ is the number of elements.  The matrices $\mathbf{M}$ and $\mathbf{K}$ have dimensions $n_g\times n_g$. Due to its diagonal structure, $\mathbf{M}$  is stored as a vector including $n_g$ diagonal elements to save memory in computer.  The force vector $\mathbf{f}$ also has $n_g$ elements.
+A simple centred finite difference discretization for second order time derivative leads to the wave extrapolation 
+\begin{equation}\label{eq:fdtime}
+ \mathbf{u}^{n+1}=2\mathbf{u}^n-\mathbf{u}^{n-1}+\Delta t^2\mathbf{M}^{-1}(\mathbf{f}^n-\mathbf{K} \mathbf{u}^n)
+\end{equation}
+where the  efficient implementation is achieved thanks to the diagonal mass matrix $\mathbf{M}$.
+
+\subsection{Time marching using Newmark scheme}
+
+A complete matrix expression of SEM including the absorbing boundary condition reads
+\begin{equation} 
+ \mathbf{M}\mathbf{a} +\mathbf{C}\mathbf{v}+\mathbf{K}\mathbf{u} =\mathbf{f} 
+ \qquad \mbox{with}\quad 
+ \mathbf{a}=\ddot{\mathbf{u}}=\partial_{tt}\mathbf{u}, 
+ \mathbf{v}=\dot{\mathbf{u}}=\partial_t\mathbf{u}.
+\end{equation}
+where $\mathbf{C}$ is the impedance. Here we consider the explicit time marching using the Newmark scheme  with  $\beta=0$, $\gamma=1/2$ involving three phases/steps:
+
+\begin{itemize}
+ \item  Prediction phase 
+\begin{equation}
+ \mathbf{u}^{n+1/2}=\mathbf{u}^n + 0.5 \Delta t \mathbf{v}^n
+\end{equation}
+
+\item  Resolution phase 
+\begin{equation}
+\mathbf{M}\mathbf{a}^{n+1/2} = -\mathbf{K}\mathbf{u}^{n+1/2} -\mathbf{C}\mathbf{v}^{n+1/2} +\mathbf{f}^{n+1/2} 
+\end{equation}
+where the term $\mathbf{C}\mathbf{v}^{n+1/2}$ does not vanish only at the absorbing boundary. Since $\mathbf{v}^{n+1/2}=\mathbf{v}^n+0.5\Delta t\mathbf{a}^{n+1/2}$ at the boundary the mass matrix $\mathbf{M}$ at the boundary also needs to be modified.
+\begin{displaymath}
+ (\mathbf{M} +0.5\Delta t \mathbf{C}) \mathbf{a}^{n+1/2} = -\mathbf{K}\mathbf{u}^{n+1/2} -\mathbf{C}\mathbf{v}^n +\mathbf{f}^{n+1/2} 
+\end{displaymath}
+
+\item Correction phase
+\begin{equation}
+\mathbf{v}^{n+1} = \mathbf{v}^n + \Delta t\mathbf{a}^{n+1/2}
+\end{equation}
+\begin{equation}
+ \mathbf{u}^{n+1} = \mathbf{u}^{n+1/2} + 0.5\Delta t\mathbf{v}^{n+1} 
+\end{equation}
+\end{itemize}
+
+While being more complicated than \eqref{eq:fdtime}, the Newmark scheme has the advantageous property of conserving linear and angular momentum \citep{Fichtner_2011_FSW}.
+Another updating is equivalent to above as follows
+\begin{itemize}
+ \item  Prediction phase 
+\begin{equation}
+\mathbf{v}^{n+1/2}= \mathbf{v}^n + 0.5\Delta t\mathbf{a}^n
+\end{equation}
+\begin{equation}
+ \mathbf{u}^{n+1} = \mathbf{u}^n + \Delta t\mathbf{v}^n +0.5\Delta t^2 \mathbf{a}^n
+ = \mathbf{u}^n + \Delta t\mathbf{v}^{n+1/2} 
+\end{equation}
+
+\item  Resolution phase 
+\begin{equation}
+\mathbf{M}\mathbf{a}^{n+1} = -\mathbf{K}\mathbf{u}^{n+1} -\mathbf{C}\mathbf{v}^{n+1} +\mathbf{f}^{n+1} 
+\end{equation}
+ Since $\mathbf{v}^{n+1}=\mathbf{v}^{n+1/2}+0.5\Delta t\mathbf{a}^{n+1}$ at the boundary the mass matrix $\mathbf{M}$ at the boundary also needs to be modified.
+\begin{displaymath}
+ (\mathbf{M} +0.5\Delta t \mathbf{C}) \mathbf{a}^{n+1} = -\mathbf{K}\mathbf{u}^{n+1} -\mathbf{C}\mathbf{v}^{n+1/2} +\mathbf{f}^{n+1} 
+\end{displaymath}
+
+\item Correction phase
+\begin{equation}
+ \mathbf{v}^{n+1}=\mathbf{v}^{n+1/2} + 0.5 \Delta t \mathbf{a}^{n+1}
+\end{equation}
+\end{itemize}
+
+
+  
+\section{SEM in 2D and 3D}
+
+\subsection{Preliminary: Integral expansion by tensor product}
+
+The GLL points in 2D or 3D are simply defined based on tensorial products of GLL points in 1D thanks to the tensorial property of quadrangular and hexahedral elements. In reference space, they can be represented as tensorial products of $[-1,+1]$ interval: $\Omega_e=[-1,+1]\otimes[-1,+1]$ in 2D and $\Omega_e=[-1,+1]\otimes[-1,+1]\otimes[-1,+1]$ in 3D. 
+
+In 1D, the two Lagrange polynomials of degree 1 with two control points, $\xi=-1$ and $\xi=1$, are $\phi^{(1)}_0(\xi)=(\xi+1)/2$ and $\phi_1^{(1)}=(1-\xi)/2$, and the three Lagrange polynomials of degree 2 with three control points,$ \xi=-1$, $\xi=0$ and $\xi=1$ are $\phi_0^{(2)}(\xi)=\xi(\xi+1)/2$, $\phi_1^{(2)}(\xi)=\xi(1-\xi)/2$ and $\phi_1^{(2)}(\xi)=1-\xi^2$. 
+
+
+In 2D, the four shape functions associated with the four-anchor quadrilateral element are products of degree 1 Lagrange polynomials: $N_1(\xi,\eta)=\phi_0^{(1)}(\xi)\phi_0^{(1)}(\eta)$, $N_2(\xi,\eta)=\phi_1^{(1)}(\xi)\phi_0^{(1)}(\eta)$, $N_3(\xi,\eta)=\phi_0^{(1)}(\xi)\phi_1^{(1)}(\eta)$ and $N_4(\xi,\eta)=\phi_1^{(1)}(\xi)\phi_1^{(1)}(\eta)$. Similarly, the shape functions of nine-anchor quadrilateral elements are products of degree 2 Lagrange polynomials. Define a set of $n_a$ shape functions $N_a(\xi,\eta)$ and control points $ \mathbf{x}_a=(x_a,y_a)$. a point $\mathbf{x}=(x,y)$  in the reference space $(\xi,\eta)$ can be written as
+\begin{equation}
+ \mathbf{x}= \sum_{a=1}^{n_a} N_a(\xi,\eta) \mathbf{x}_a, 
+\end{equation}
+leading to
+\begin{equation}
+\begin{cases}
+ x_\xi = \sum_{a=1}^{n_a} \partial_\xi N_a(\xi,\eta) x_a, 
+ y_\xi = \sum_{a=1}^{n_a} \partial_\xi N_a(\xi,\eta) y_a;\\
+ x_\eta= \sum_{a=1}^{n_a} \partial_\eta N_a(\xi,\eta) x_a, 
+ y_\eta= \sum_{a=1}^{n_a} \partial_\eta N_a(\xi,\eta) y_a.
+ \end{cases}
+\end{equation}
+Then the Jacobian is given by
+\begin{equation}
+ J=|\frac{\partial (x,y)}{\partial(\xi,\eta)}|=|\begin{bmatrix}
+                                                \partial_\xi x & \partial_\eta x \\
+                                                \partial_\xi y & \partial_\eta y
+                                               \end{bmatrix}|=x_\xi y_\eta -x_\eta y_\xi
+\end{equation}
+The inverse Jacobian matrix is
+\begin{equation}
+ \frac{\partial (\xi,\eta)}{\partial (x,y)}=\begin{bmatrix}
+                                             \partial_x \xi & \partial_y \xi \\
+                                             \partial_x \eta & \partial_y \eta 
+                                            \end{bmatrix}= \frac{1}{J}\begin{bmatrix}
+                                                \partial_\eta y & -\partial_\eta x \\
+                                                -\partial_\xi y & \partial_\xi x
+                                               \end{bmatrix}
+\end{equation}
+leading to
+\begin{equation}
+ \xi_x = \frac{y_\eta}{J}, \xi_y =-\frac{x_\eta}{J}, \eta_x=-\frac{y_\xi}{J}, \eta_y=\frac{x_\xi}{J}
+\end{equation}
+
+
+\subsection{SEM for anisotropic elastic wave equation  \citep{Fichtner_2011_FSW}}
+
+
+The stress-strain relation in 3D anisotropic elastic medium  is governed by $\sigma_{ij}=c_{ijkl}\epsilon_{kl}$ with the strain $\epsilon_{kl}=1/2 (\partial_k u_l +\partial_l u_k)$. We may write in matrix
+\begin{equation}\label{eq:stressstrain3d}
+ \underbrace{\begin{bmatrix}
+  \sigma_{xx}\\
+  \sigma_{yy}\\
+  \sigma_{zz}\\
+  \sigma_{yz}\\
+  \sigma_{xz}\\
+  \sigma_{xy}
+ \end{bmatrix}}_{\boldsymbol{\sigma}}=\underbrace{\begin{bmatrix}
+    c_{11} & c_{12} & c_{13} & c_{14} & c_{15} & c_{16} \\
+    c_{12} & c_{22} & c_{23} & c_{24} & c_{25} & c_{26} \\    
+    c_{13} & c_{23} & c_{33} & c_{34} & c_{35} & c_{36} \\ 
+    c_{14} & c_{24} & c_{34} & c_{44} & c_{45} & c_{46} \\
+    c_{15} & c_{25} & c_{35} & c_{45} & c_{55} & c_{56} \\
+    c_{16} & c_{26} & c_{36} & c_{46} & c_{56} & c_{66} 
+   \end{bmatrix}}_C  
+ \underbrace{\begin{bmatrix}
+  \varepsilon_{xx}\\
+  \varepsilon_{yy}\\
+  \varepsilon_{zz}\\
+  2\varepsilon_{yz}\\
+  2\varepsilon_{xz}\\
+  2\varepsilon_{xy}
+ \end{bmatrix}}_{\boldsymbol{\varepsilon}}=\underbrace{\begin{bmatrix}
+    c_{11} & c_{12} & c_{13} & c_{14} & c_{15} & c_{16} \\
+    c_{12} & c_{22} & c_{23} & c_{24} & c_{25} & c_{26} \\    
+    c_{13} & c_{23} & c_{33} & c_{34} & c_{35} & c_{36} \\ 
+    c_{14} & c_{24} & c_{34} & c_{44} & c_{45} & c_{46} \\
+    c_{15} & c_{25} & c_{35} & c_{45} & c_{55} & c_{56} \\
+    c_{16} & c_{26} & c_{36} & c_{46} & c_{56} & c_{66} 
+   \end{bmatrix}}_C  
+ \underbrace{\begin{bmatrix}
+  \partial_x u_x\\
+  \partial_y u_y\\
+  \partial_z u_z\\
+  \partial_z u_y + \partial_y u_z\\
+  \partial_z u_x + \partial_x u_z\\
+  \partial_x u_z + \partial_y u_x
+ \end{bmatrix}}_{\boldsymbol{\varepsilon}}.
+\end{equation}
+The 3D anisotropic elastic wave equation is given by  $ \rho \partial_t^2\mathbf{u}=\nabla\cdot \boldsymbol{\sigma} +\mathbf{f}$, which reads componentwisely
+\begin{equation}
+ \rho \partial_t^2 u_p= \partial_q \sigma_{pq} + f_p, p\in \{x,y,z\} ,\quad  \partial_q\sigma_{pq}=\partial_x \sigma_{px}+\partial_y \sigma_{py}+ \partial_z \sigma_{pz}
+\end{equation}
+where the Einstein summation rule for repeated indices has been applied. Apply the tensor product of 3 1D basis function as the 3D basis function $\phi_{ijk}(\boldsymbol{\xi})=\phi_i(\xi)\phi_j(\xi_2)\phi_k(\xi_3)$, we have 
+\begin{equation}
+\begin{split}
+ &\int_{\Omega} \rho \phi_{ijk}\partial_t^2 u_p\mathrm{d}\mathbf{x} 
+ = \int_{\Omega}  \phi_{ijk}\partial_q\sigma_{pq} \mathrm{d}\mathbf{x} 
+ +\int_{\Omega} \phi_{ijk} f_p\mathrm{d}\mathbf{x}\\
+\Leftrightarrow&
+ \sum_{e=1}^{n_e}\int_{\Omega_e} \rho \phi_{ijk} \partial_t^2 u_p\mathrm{d}\mathbf{x} + 
+ \sum_{e=1}^{n_e}\int_{\Omega_e} \partial_q \phi_{ijk}\sigma_{pq} \mathrm{d}\mathbf{x} 
+ =\sum_{e=1}^{n_e}\int_{\partial\Omega_e} \phi_{ijk} \sigma_{pq} \mathrm{d}\Sigma
+ +\sum_{e=1}^{n_e}\int_{\Omega_e} \phi_{ijk} f_p\mathrm{d}\mathbf{x}
+ \end{split}
+\end{equation}
+where the free surface boundary condition has been utilized through integration by parts. We may expand the displacement and the stress in the following
+\begin{equation}
+ u_p(\mathbf{x},t)\approx \bar{u}_p(\mathbf{x},t)=\sum_{i,j,k=0}^N u_p^{ijk}(t)\phi_{ijk}(\mathbf{x}),\quad
+ \sigma_{pq}(\mathbf{x},t)\approx \bar{\sigma}_{pq}(\mathbf{x},t)=\sum_{i,j,k=0}^N \sigma_{pq}^{ijk}(t)\phi_{ijk}(\mathbf{x})
+\end{equation}
+
+$\bullet$ 
+On each element, the first term on the left hand side is then
+\begin{equation}
+\begin{split}
+\int_{\Omega_e} \rho \phi_{ijk} \partial_t^2 u_p\mathrm{d}\mathbf{x}
+ =&\sum_{q,r,s=0}^N \partial_t^2 u_p^{qrs}(t)\int_{\Omega_e} \rho(\mathbf{x}) \phi_{ijk}(\mathbf{x})\phi_{qrs}(\mathbf{x})\mathrm{d}\mathbf{x}\\
+ =&\sum_{q,r,s=0}^N \partial_t^2 u_p^{qrs}(t)\int_{\Omega_e} \rho(\boldsymbol{\xi}) \phi_{ijk}(\boldsymbol{\xi})\phi_{qrs}(\boldsymbol{\xi})| \underbrace{\frac{\partial\mathbf{x}}{\partial\boldsymbol{\xi}}}_{J_e}| \mathrm{d}\boldsymbol{\xi}\\
+ = &\sum_{q,r,s=0}^N \partial_t^2 u_p^{qrs}(t)\sum_{l,m,n=0}^N \omega_l \omega_m \omega_n\rho^{lmn} \phi_{ijk}^{lmn}J_e^{lmn}\phi_{qrs}^{lmn}\\
+ = &\sum_{q,r,s=0}^N \partial_t^2 u_p^{qrs}(t)\sum_{l,m,n=0}^N \omega_l \omega_m \omega_n\rho^{lmn} \delta_{ql}\delta_{rm}\delta_{sn} \delta_{il}\delta_{jm}\delta_{kn} J_e^{lmn}\\
+ = & \omega_i \omega_j \omega_k  J_e^{ijk} \rho^{ijk} \partial_t^2 u_p^{ijk}
+ \end{split}
+\end{equation}
+
+$\bullet$
+The second term on the left hand side is
+\begin{equation}
+\begin{split}
+ &\int_{\Omega_e} \partial_q \phi_{ijk}\sigma_{pq} \mathrm{d}\mathbf{x} 
+ =\sum_{q=1}^3 \int_{\Omega_e}  \frac{\partial}{\partial x_q}\phi_{ijk} \sigma_{pq}\mathrm{d}\mathbf{x}
+ =\sum_{q,a=1}^3 \int_{\Omega_e}  \frac{\partial\xi_a}{\partial x_q} \frac{\partial}{\partial \xi_a}\phi_{ijk} \sigma_{pq} \underbrace{|\frac{\partial\mathbf{x}}{\partial\boldsymbol{\xi}}|}_{J_e } \mathrm{d}\boldsymbol{\xi}\\ 
+ =&\sum_{q,a=1}^3 \int_{\Omega_e}  \frac{\partial\xi_q}{\partial x_q} \frac{\partial}{\partial \xi_q}[\phi_i(\xi_1) \phi_j(\xi_2)\phi_k(\xi_3)]\sigma_{pq} J_e\mathrm{d}\boldsymbol{\xi}\\
+ =&\sum_{q=1}^3 [ \int_{\Omega_e}  \frac{\partial\xi_1}{\partial x_q} \phi_i'(\xi_1)\phi_j(\xi_2)\phi_k(\xi_3) \sigma_{pq} J_e\mathrm{d}\boldsymbol{\xi}
+ +\int_{\Omega_e}  \frac{\partial\xi_2}{\partial x_q} \phi_i(\xi_1)\phi_j'(\xi_2)\phi_k(\xi_3) \sigma_{pq} J_e\mathrm{d}\boldsymbol{\xi}
+  +\int_{\Omega_e}  \frac{\partial\xi_3}{\partial x_q} \phi_i(\xi_1)\phi_j(\xi_2)\phi_k'(\xi_3) \sigma_{pq} J_e\mathrm{d}\boldsymbol{\xi} ]\\
+  =&\sum_{q=1}^3 [ \sum_{l,m,n=0}^N \omega_l \omega_m \omega_n\frac{\partial\xi_1^l}{\partial x_q} \phi_i'(\xi_1^l) \phi_j(\xi_2^m)\phi_k(\xi_3^n) \sigma_{pq}^{lmn} J_e^{lmn} 
+ +\sum_{l,m,n=0}^N \omega_l \omega_m \omega_n\frac{\partial\xi_2^m}{\partial x_q} \phi_i(\xi_1^l)\phi_j'(\xi_2^m)\phi_k(\xi_3^n) \sigma_{pq}^{lmn} J_e^{lmn} \\
+  &+\sum_{l,m,n=0}^N \omega_l \omega_m \omega_n\frac{\partial\xi_3^n}{\partial x_q} \phi_i(\xi_1^m)\phi_j(\xi_2^n)\phi_k'(\xi_3^n) \sigma_{pq}^{lmn} J_e^{lmn}  ]\\
+  =&\sum_{q=1}^3 [  \omega_j \omega_k \sum_{l=0}^N \omega_l\frac{\partial\xi_1^l}{\partial x_q}\phi_i'(\xi_1^l){\partial \xi_1}  \sigma_{pq}^{ljk} J_e^{ljk} 
+  +\omega_i \omega_k\sum_{m=0}^N \omega_m\frac{\partial\xi_2^m}{\partial x_q}  \phi_j'(\xi_2^m)\sigma_{pq}^{jmk} J_e^{imk} 
+  + \omega_i \omega_j\sum_{n=0}^N \omega_n\frac{\partial\xi_3^n}{\partial x_q} \phi_k'(\xi_3^n) \sigma_{pq}^{ijn} J_e^{ijn}  ]\\
+ \end{split}
+\end{equation}
+
+$\bullet$ Assume a point force source $f(\mathbf{x},t)=s(t)\delta(\mathbf{x}-\mathbf{x}_s)$. Since $\delta(\mathbf{x}-\mathbf{x}_s)=\frac{1}{J_e}\delta(\boldsymbol{\xi}-\bold\xi_s)$, the source term on the right hand side is
+\begin{equation}
+\begin{split}
+ \int_{\Omega_e} \phi_{ijk}(\mathbf{x}) f_p(\mathbf{x},t)\mathrm{d}\mathbf{x} 
+ =&s(t)\int_{\Omega_e} \phi_{ijk}(\boldsymbol{\xi}) \frac{1}{J_e}\delta(\boldsymbol{\xi}-\boldsymbol{\xi}_s) J_e \mathrm{d}\boldsymbol{\xi}
+ =s(t)\int_{\Omega_e} \phi_{ijk}(\boldsymbol{\xi_s})\delta(\boldsymbol{\xi}-\boldsymbol{\xi}_s)  \mathrm{d}\boldsymbol{\xi}\\
+ =&\phi_{ijk}(\boldsymbol{\xi_s}) s(t)=\phi_i(\xi_1^s)\phi_j(\eta_2^s)\phi_k(\xi_3^s)s(t)=\omega_i' \omega_j' \omega_k' s(t).
+ \end{split}
+\end{equation}
+where $\omega_i'=\phi_i(\xi_i^s)$ must be evaluated through Lagrange interpolation.
+
+$\bullet$ The paraxial approximation absorbing boundary condition proposed by \citep{Clayton_1977_ABC} relates traction to velocity \citep{Komatitsch_1999_ISE} via
+\begin{equation}
+ \boldsymbol{\sigma}\cdot \mathbf{n}
+ =\rho [v_n (\mathbf{n}\cdot \partial_t \mathbf{u})\mathbf{n} + v_1 (\mathbf{t}_1\cdot \partial_t\mathbf{u})\mathbf{t}_1 +v_2 (\mathbf{t}_2\cdot \partial_t\mathbf{u})\mathbf{t}_2]
+\end{equation}
+where $\mathbf{t}_1$ and $\mathbf{t}_2$ are orthogonal unit vectors tangential to the absorbing boundary with unit outward normal $\mathbf{n}$, $v_n$ is the quasi-P wave speed of waves travelling in the $\mathbf{n}$ direction, $v_1$ is the quasi-S wave speed of waves polarized in the $\mathbf{t}_1$ direction, and $v_2$ is the quasi-S wave speed of waves polarized in the $\mathbf{t}_2$ direction.
+On each element the boundary condition is then
+\begin{equation}
+ \int_{\partial\Omega} \phi_{ijk} \sigma_{pq} \cdot\mathrm{d}\Sigma
+ =\int_{\partial\Omega} \rho [v_n (\mathbf{n}\cdot \partial_t \mathbf{u})\mathbf{n} + v_1 (\mathbf{t}_1\cdot \partial_t\mathbf{u})\mathbf{t}_1 +v_2 (\mathbf{t}_2\cdot \partial_t\mathbf{u})\mathbf{t}_2]\phi_{ijk} \cdot\mathrm{d}\Sigma
+\end{equation}
+
+
+\subsection{2D SEM for P-SV system}
+
+In 2-D P-SV system, the stress-strain relation in \eqref{eq:stressstrain3d} reduces to
+\begin{equation}
+ \underbrace{\begin{bmatrix}
+  \sigma_{xx}\\
+  \sigma_{zz}\\
+  \sigma_{xz}
+ \end{bmatrix}}_{\boldsymbol{\sigma}}=\underbrace{\begin{bmatrix}
+    c_{11} & c_{13} & 0 \\
+    c_{13} & c_{33} & 0 \\
+    0 & 0 & c_{55}
+   \end{bmatrix}}_C  
+ \underbrace{\begin{bmatrix}
+  \partial_x u_x\\
+  \partial_z u_z\\
+  \partial_x u_z +\partial_z u_x
+ \end{bmatrix}}_{\boldsymbol{\varepsilon}}
+ \Leftrightarrow
+\begin{cases}
+ \sigma_{xx}=c_{11} \partial_x u_x + c_{13} \partial_z u_z\\
+ \sigma_{zz}=c_{13} \partial_x u_x + c_{33} \partial_z u_z\\
+ \sigma_{xz}=\sigma_{zx}=c_{55} (\partial_x u_z + \partial_z u_x)
+ \end{cases}
+\end{equation}
+On each element, the first and the third terms are
+\begin{equation}
+\int_{\Omega_e} \rho \phi_{ij} \partial_t^2 u_p\mathrm{d}\mathbf{x} = \omega_i \omega_j J_e^{ij} \rho^{ij} \partial_t^2 u_p^{ij} \quad \mbox{and} \quad
+ \int_{\Omega_e} \phi_{ij}(\mathbf{x}) f_p(\mathbf{x},t)\mathrm{d}\mathbf{x}  =\omega_i' \omega_j' s(t).
+\end{equation}
+The second term associated with the stiffness matrix applied to vector is given by
+\begin{equation}
+\begin{split}
+\int_{\Omega_e} \partial_q \phi_{ij}\sigma_{pq} \mathrm{d}\mathbf{x} 
+=&\int_{\Omega_e}( \sigma_{px} \partial_x \phi_{ij} +\sigma_{pz}\partial_z \phi_{ij})\mathrm{d}\mathbf{x}\\
+=&\int_{\Omega_e}( \sigma_{px} (\partial_\xi \phi_{ij} \xi_x + \partial_\eta\phi_{ij}\eta_x)+\sigma_{pz}(\partial_\xi \phi_{ij} \xi_z + \partial_\eta\phi_{ij}\eta_z) J_e\mathrm{d}\boldsymbol{\xi}\\
+=&\int_{\Omega_e}( \partial_\xi \phi_{ij}(\sigma_{px}  \xi_x + \sigma_{pz} \xi_z)+ \partial_\eta\phi_{ij}(\sigma_{px}\eta_x+\sigma_{pz}\eta_z) ) J_e\mathrm{d}\boldsymbol{\xi}\\
+=&\sum_{r,s=0}^N\omega_r\omega_s J_e^{rs}[ \partial_\xi \phi_{ij}(\sigma_{px}  \xi_x + \sigma_{pz} \xi_z)+ \partial_\eta\phi_{ij}(\sigma_{px}\eta_x+\sigma_{pz}\eta_z) ]^{rs} , p\in \{x,z\}.
+\end{split}
+\end{equation}
+where $\boldsymbol{\xi}=(\xi_1,\xi_2)=(\xi,\eta)$. Since
+\begin{equation}
+ \partial_\xi \phi_{ij}^{rs}=\phi_i'(\xi^r)\phi_j(\eta^s)=\phi_i'(\xi^r)\delta_{js},
+ \partial_\eta \phi_{ij}^{rs}=\phi_i(\xi^r)\phi_j'(\eta^s)=\phi_j'(\eta^s)\delta_{ir},
+\end{equation}
+then
+\begin{equation}
+\int_{\Omega_e} \partial_q \phi_{ij}\sigma_{pq} \mathrm{d}\mathbf{x} 
+=\sum_{r=0}^N \omega_r \omega_j J_e^{rj}\phi_i'(\xi^r)(\sigma_{px}^{rj}  \xi_x^r + \sigma_{pz}^{rj} \xi_z^r)
++\sum_{s=0}^N \omega_i \omega_s J_e^{is}\phi_j'(\eta^s)(\sigma_{px}^{is}\eta_x^s + \sigma_{pz}^{is}\eta_z^s)  , p\in \{x,z\}
+\end{equation}
+Speaking componentwisely, we have
+\begin{equation}
+\begin{split}
+\int_{\Omega_e} \partial_q \phi_{ij}\sigma_{zq} \mathrm{d}\mathbf{x} 
+=\sum_{k=0}^N\omega_k \phi_i'(\xi^k)\underbrace{ \omega_j J_e^{kj} (\sigma_{zx}^{kj}  \xi_x^k + \sigma_{zz}^{kj} \xi_z^k)}_{G_{z1}^{kj}}
++\sum_{k=0}^N\omega_k \phi_j'(\eta^k)\underbrace{ \omega_i J_e^{ik}(\sigma_{zx}^{ik}\eta_x^k + \sigma_{zz}^{ik}\eta_z^k) }_{G_{z2}^{ik}},\\
+\int_{\Omega_e} \partial_q \phi_{ij}\sigma_{xq} \mathrm{d}\mathbf{x} 
+=\sum_{k=0}^N\omega_k \phi_i'(\xi^k) \underbrace{\omega_j J_e^{kj} (\sigma_{xx}^{kj}  \xi_x^k + \sigma_{xz}^{kj} \xi_z^k)}_{G_{x1}^{kj}}
++\sum_{k=0}^N\omega_k \phi_j'(\eta^k)\underbrace{\omega_i J_e^{ik} (\sigma_{xx}^{ik}\eta_x^k + \sigma_{xz}^{ik}\eta_z^k)}_{G_{x2}^{ik}} .
+\end{split}
+\end{equation}
+where we know from the chain rule
+\begin{equation}
+\begin{split}
+ \sigma_{xx}^{rs}=&c_{11}^{rs} \partial_x u_x^{rs} + c_{13}^{rs} \partial_z u_z^{rs}
+ =c_{11}^{rs} (\xi_x^r \partial_\xi u_x^{rs} +\eta_x^s \partial_\eta u_x^{rs} ) + c_{13}^{rs} (\xi_z^r \partial_\xi u_z^{rs}+\eta_z^s \partial_\eta u_z^{rs})\\
+ \sigma_{zz}^{rs}=& c_{13}^{rs} \partial_x u_x^{rs} + c_{33}^{rs} \partial_z u_z^{rs}
+ =c_{13}^{rs} (\xi_x^r \partial_\xi u_x^{rs} +\eta_x^s \partial_\eta u_x^{rs} ) + c_{33}^{rs} (\xi_z^r \partial_\xi u_z^{rs}+\eta_z^s \partial_\eta u_z^{rs})\\
+ \sigma_{xz}^{rs}=&\sigma_{zx}^{rs}=c_{44}^{rs} (\partial_x u_z^{rs} + \partial_z u_x^{rs})
+ = c_{44}^{rs} (\xi_x^r \partial_\xi u_z^{rs} + \eta_x^s \partial_\eta u_z^{rs} + \xi_z^r \partial_\xi u_x^{rs}+ \eta_z^s\partial_\eta u_x^{rs})
+ \end{split}
+\end{equation}
+in which
+\begin{equation}
+\begin{cases}
+ \partial_\xi u_z^{rs} =\sum_{m,n=0}^N u_z^{mn}(t) \phi_m'(\xi^r)\phi_n(\eta^s)=\sum_{m=0}^N u_z^{ms}(t) \phi_m'(\xi^r), \\
+ \partial_\eta u_z^{rs} =\sum_{m,n=0}^N u_z^{mn}(t) \phi_m(\xi^r)\phi_n'(\eta^s)=\sum_{n=0}^N u_z^{rn}(t) \phi_n'(\eta^s),\\
+ \partial_\xi u_x^{rs} =\sum_{m,n=0}^N u_x^{mn}(t) \phi_m'(\xi^r)\phi_n(\eta^s)=\sum_{m=0}^N u_x^{ms}(t) \phi_m'(\xi^r), \\
+ \partial_\eta u_x^{rs} =\sum_{m,n=0}^N u_x^{mn}(t) \phi_m(\xi^r)\phi_n'(\eta^s)=\sum_{n=0}^N u_x^{rn}(t) \phi_n'(\eta^s).
+ \end{cases}
+\end{equation}
+
+
+\subsection{Attenuation}
+
+By introducing memory variables, the generalized Maxwell body (equivalent to standard linear solid model) gives constitutive relation \citep{Yang_2016_SFM}
+\begin{equation}
+  \sigma_{ij}(\mathbf{x},t)=c_{ijkl}(\mathbf{x})\left(\epsilon_{kl}(\mathbf{x},t)-\sum_{\ell=1}^L Y_\ell^{ijkl}(\mathbf{x}) \zeta_\ell^{kl}(\mathbf{x},t)\right),
+ \partial_t \zeta_\ell^{kl}(\mathbf{x},t)+\omega_\ell \zeta_\ell^{kl}(\mathbf{x},t)=\omega_\ell \epsilon_{kl}(\mathbf{x},t).
+\end{equation}
+After discretization, the memory variables should be updated through \citep[see Appendix]{Yang_2016_CAR}
+\begin{equation}
+ \zeta_\ell^{kl}|_{n+1}=e^{-\omega_\ell \Delta t} \zeta_\ell^{kl}|_n +(1-e^{-\omega_\ell \Delta t})\epsilon_{kl}|_{n+\frac{1}{2}} , l=1,\ldots,L.
+\end{equation}
+To preserve the second order accuracy for the time discretization, the following approximation  is useful \citep{Moczo_2007_FDM,Moczo_2007_FTM}:
+\begin{equation}\label{ode1}
+\zeta_l^{n+\frac{1}{2}}\approx\frac{1}{2}(\zeta_l^{n}+\zeta_l^{n+1}), l=1,\ldots,L.
+\end{equation}
+
+\subsection{CFL stability condition - $\Delta t$ \citep{Komatitsch_2005_SEM}}
+
+To guarantee accurate simulation of SEM, one needs to follow the CFL condition
+\begin{equation}
+ C=\frac{\Delta t \max( V_p) }{\Delta x} < C_{\max}
+\end{equation}
+where $\Delta x$ is the minumum distance between two neighboring points in SEM mesh, $\max (V_p)$ is the maximum velocity of the P-wave velocity. The heuristic rule of thumb that we use in practice is that for regular meshes $C_{\max}=0.5$, while for very irregular meshes with distorted elements and/or very heterogeneous media $C_{\max}$ reduces to approximately 0.3 to 0.4. Typically, we restrict ourselves to lower order polynomial due to the computational cost by using higher order polynomials, i.e., $N=4, 5$. Assume the element size in $x$ direction is $h$. In this case, the condition becomes
+\begin{equation}
+ \begin{split}
+  N=4, \Delta x= 0.173 h, \Delta t< 0.173 \times C_{\max} \times  \frac{h}{\max (V_p) }\\  
+  N=5, \Delta x= 0.117 h, \Delta t< 0.117 \times C_{\max} \times \frac{h}{\max (V_p) }\\
+ \end{split}
+\end{equation}
+
+\subsection{Resolution - $\Delta x$ \citep{Komatitsch_1997_MSE}}
+
+The minimum wavelength is defined as
+\begin{equation}
+ \lambda_{\min}=\frac{\min( V_s) }{f_{\max}},
+\end{equation}
+where $V_s$ is the S-wave velocity and $f_{\max}$ the highest frequency you would like to resolve, e.g. the maximum frequency at which the source spectrum has significant power (for
+a Ricker wavelet $f_{\max}=2.5 f_0$ ). For an element of size $h$ and polynomial order $N$, the number of nodes per shortest wavelength $\lambda_{\min}$ should be larger than 4.5 - 5, i.e.,
+\begin{equation}
+ G=\lambda_{\min}/(h/N)=N\lambda_{\min}/h \ge 5.
+\end{equation}
+
+\section{Full waveform inversion}
+
+\subsection{Wavelet estimation}
+
+The initial guess of the source wavelet might be different from the true source wavelet. In order to compensate for the inaccuracy of the initial source wavelet, an unknown matching filter is required to be estimated. In the presence of a matching filter $f_m$, the  objective function is written as
+\begin{equation}
+ \chi=\frac{1}{2}\sum_{s,r}\int_0^T dt (f_m*u-d)^2
+\end{equation}
+where $u$ is the synthetic data based on an initial source wavelet $w_i$, $d$ is the observed data. It implies that the observed is the true wavelet convolved with Green's function, $d=w*g$; while the synthetic data corresponds to initial wavelet convolved with Greeen's function $u=w_i*g$. We intend to find the true wavelet $w$ which is the matching filter convolved with the initial wavelet, that is, 
+\begin{equation}\label{eq:wlt}
+ w=w_i*f_m.
+\end{equation}
+
+Due to the linear property of convolution operator, we can rewrite the convolution between synthetic data $u$ the filter $f_m$ through a matrix expression, i.e., $f_m*u=D_u f_m$ : 
+\begin{equation}
+ \chi=\frac{1}{2}\sum_{s,r}\int_0^T dt (D_u f_m-d)^2
+\end{equation}
+To find the solution $f_m$, the normal equation is obtained by 
+\begin{equation}
+ \frac{\partial \chi}{\partial f_m}=0 \leftrightarrow D_u^t D_u f_m= D_u^t d
+\end{equation}
+Keep in mind that the adjoint of convolution is cross-correlation. In time domain, we simply build the convolution operator and the adjoint given the input data $u$ and a filter $f_m$, then solve the problem using least-squares linear solver, for example, Claerbout's conjugate gradient algorithm. Once the filter is found, we obtain the estimated wavelet according to \eqref{eq:wlt}.
+
+Note that convolution in time domain is simply a multiplication in frequency domain: $F[u] F[f]=F[d]$, where $F$ denotes Fourier transform. The above formulation leads to a frequency domain  Wiener filter in least squares sense. The normal equation is then
+\begin{equation}
+ \sum_{s,r} F[u]^*F[u] F[f_m]=\sum_{s,r} F[u]^* F[d] \Rightarrow f_m=F^{-1}[\frac{ \sum_{s,r} F[u]^*F[d]}{\sum_{s,r} F[u]^*F[u]+\epsilon}]
+\end{equation}
+where $\epsilon$ is stablization factor to avoid division by zero; $F^{-1}$ stands for inverse Fourier transform.
+
+\subsection{FWI gradient with respect to parameters \citep{Kamath_2017_EFI1}}
+
+In the following we assume the source wavelet is known without matching filter and we focus on finding the gradient of the least-squares misfit function with respect to each parameter. The least-squares misfit function is 
+\begin{equation}
+ \chi=\|u_i-d_i\|^2:=\int_T\int_\Omega  \mathrm{d}t\mathrm{d}\mathbf{x} (u_i(\mathbf{x},t)-d_i(\mathbf{x},t))^2\delta(\mathbf{x}-\mathbf{x}_r)
+\end{equation}
+Using the method of Lagrange multipliers, the augmented Lagrangian is defined as
+\begin{equation}
+ L=\chi + \int_T\int_\Omega \mathrm{d}t\mathrm{d}\mathbf{x} \bar{u}_i \left[\rho\partial_t^2 u_i -\partial_j c_{ijkl}\partial_l u_k -f_i \right]
+\end{equation}
+where $\bar{u}_i$ is the adjoint state variable. 
+
+The perturbation of the Lagrangian is given by
+\begin{equation}
+\begin{split}
+ \delta  L=&\frac{1}{2} \sum_{r}\|u_i+\delta u_i-d_i\|^2 + \int_T\int_\Omega \mathrm{d}t\mathrm{d}\mathbf{x} (\bar{u}_i +\delta \bar{u}_i)\left[(\rho+\delta\rho)\partial_t^2 (u_i +\delta u_i) -\partial_j (c_{ijkl}+\delta c_{ijkl})\partial_l (u_k+\delta u_k) -f_i \right]\\
+ -&\frac{1}{2} \sum_{r} \sum_i \|u_i-d_i\|^2 - \int_T\int_\Omega \mathrm{d}t\mathrm{d}\mathbf{x} \bar{u}_i \left[\rho\partial_t^2 u_i -\partial_j c_{ijkl}\partial_l u_k -f_i \right]\\
+ =&\int_T\int_\Omega\mathrm{d}t\mathrm{d}\mathbf{x} \sum_r (u_i-d_i)\delta u_i\delta(\mathbf{x}-\mathbf{x}_r)
+ +\int_T\int_\Omega\mathrm{d}t\mathrm{d}\mathbf{x} \bar{u}_i\left[\rho\partial_t^2 \delta u_i -\partial_jc_{ijkl}\partial_l\delta u_k \right]\\
+ +&\int_T\int_\Omega\mathrm{d}t\mathrm{d}\mathbf{x} \delta \bar{u}_i\left[\rho\partial_t^2 u_i-\partial_j c_{ijkl}\partial_l u_k -f_i \right]
+ +\int_T\int_\Omega\mathrm{d}t\mathrm{d}\mathbf{x} \bar{u}_i\left[\delta\rho \partial_t^2 u_i -\partial_j\delta c_{ijkl}\partial_l u_k  \right]\\
+ %-\partial_j\delta c_{ijkl}\partial_l\delta u_k
+ =&\int_T\int_\Omega\mathrm{d}t\mathrm{d}\mathbf{x} \delta u_i 
+ \underbrace{\left[\rho \partial_t^2 \bar{u}_i -\partial_j c_{ijkl}\partial_k u_l +\sum_r (u_i-d_i)\delta u_i\delta(\mathbf{x}-\mathbf{x}_r) \right]}_{\mbox{adjoint equation}}\\
+ +&\int_\Omega\mathrm{d}\mathbf{x} \underbrace{ \big[\rho \bar{u}_i\partial_t\delta u_i -\rho\partial_t \bar{u}_i\delta u_i\big]_0^T }_{IC/FC=0}
+ +\int_T\mathrm{d}t \underbrace{\big[c_{ijkl}\bar{u}_i\partial_l\delta u_k -c_{ijkl}\partial_j u_i \delta u_k \big]_{\partial\Omega} }_{BC=0}\\
+ +&\int_T\int_\Omega\mathrm{d}t\mathrm{d}\mathbf{x} \delta \bar{u}_i \underbrace{\left[\rho\partial_t^2 u_i-\partial_j c_{ijkl}\partial_l u_k -f_i \right] }_{\mbox{state equation}}\\
+ +&\int_T\int_\Omega\mathrm{d}t\mathrm{d}\mathbf{x}  \bar{u}_i\partial_t^2 u_i \delta\rho 
+ +\int_T\int_\Omega\mathrm{d}t\mathrm{d}\mathbf{x} \partial_j\bar{u}_i\partial_l u_k \delta c_{ijkl}
+ -\int_T\mathrm{d}t \underbrace{ [\delta c_{ijkl} \bar{u}_i\partial_l u_k]_{\partial\Omega} }_{BC=0}\\
+ \end{split}
+\end{equation}
+where we require the initial condition (IC) for the state variables ($u_i$ and $\delta u_i$), the final condition (FC) for the adjoint variables ($\bar{u}_i$ and $\delta \bar{u}_i$) and the boundary condition (BC) for state and adjoint variables to vanish:
+\begin{equation}
+ \begin{split}
+  IC: \delta u_i(\mathbf{x},t)|_{t=0}=\partial_t \delta u_i(\mathbf{x},t)|_{t=0}=0; \qquad BC: \delta u_i(\mathbf{x},t)|_{\mathbf{x}\in\partial\Omega}=0\\
+  FC: \bar{u}_i(\mathbf{x},t)|_{t=T}=\partial_t \bar{u}_i(\mathbf{x},t)|_{t=T}=0; \qquad BC: \bar{u}_i(\mathbf{x},t)|_{\mathbf{x}\in\partial\Omega}=0\\
+ \end{split}
+\end{equation}
+
+The Lagrange is stationary with respect to the variables $u_i$, $\bar{u}_i$ and the medium properties $\rho$ and $c_{ijkl}$, which leads to the adjoint equation
+\begin{equation}
+ \rho \partial_t^2 \bar{u}_i -\partial_j c_{ijkl}\partial_k u_l +\sum_r (u_i-d_i)\delta u_i\delta(\mathbf{x}-\mathbf{x}_r)=0
+\end{equation}
+and the gradient expressions of the misfit (the Lagrangian is the same as the misfit when the state and adjoint equations are satisfied, i.e., $\delta\chi=\delta L$)
+\begin{equation}
+ \frac{\partial\chi}{\partial \rho}= \int_T\mathrm{d}t\bar{u}_i\partial_t^2 u_i=  -\int_T\mathrm{d}t\partial_t\bar{u}_i\partial_t u_i, \qquad 
+ \frac{\partial\chi}{\partial c_{ijkl}}=\int_T\mathrm{d}t \partial_j\bar{u}_i\partial_l u_k
+\end{equation}
+
+
+
+\section{How to run}
+
+%$\bullet$ \texttt{mpirun -np  4 ./sem2d `cat par.txt` >\&out}
+\begin{verbatim}
+suwaveform type=ricker1 dt=0.0005 ns=2000 fpeak=8 |sustrip > fricker.bin
+
+echo " 
+===============================================================================
+mode=0 //0, forward modeling; 1, FWI; 2, RTM; 3, source inversion; 4, FWI gradient
+
+acquifile=acqui.txt
+rhofile=models/rho.bin
+vpfile=models/vp.bin
+vsfile=models/vs.bin
+wltfile=fricker.bin
+
+nt=2000 //number of time steps
+dt=0.0005 //temporal sampling
+n1=141 //size of input FD model
+n2=141 //size of input FD model
+d1=5 //grid spacing of the input FD model
+d2=5 //grid spacing of the input FD model
+ne1=25 //number of SEM elements in z direction
+ne2=25 //number of SEM elements in x direction
+freqmax=20 //2.5*f0 is the maximum freq
+dr=5 //decimation ratio from CFL to Nyquist
+
+
+===============================================================================
+niter=50 //number of iterations using l-BFGS
+nls=20 //number of line search per iteration
+npair=5 //memory length in l-BFGS
+invpar=1,2 //0,invert rho; 1,invert vp; 2, invert vs
+
+bound=0 //bound the inversion parameters
+minpar=1200,700 //lower bound for inversion parameters indexed above
+maxpar=3700,2400 //upper bound for inversion parameters indexed above
+
+
+===============================================================================
+dxwdat=100 //dx for data weighting
+xwdat=0,0.3,0.7,1,1 //weights for dx increment
+
+===============================================================================
+muteopt=0 //0, no mute; 1, front mute; 2, tail mute; 3, front and tail mute
+ntaper=20 //number of points for taper
+xmute1=50,775.8,2227.4 
+tmute1=0.1,0.4,1 
+xmute2=50,603.3,1954.3 
+tmute2=0.3,0.64,1
+
+" >inputpar.txt
+
+#to run sem2d code: 
+mpirun -np 2 ../bin/sem2d $(cat inputpar.txt) > &out
+\end{verbatim}
+
+The output messages will be stored in the file \texttt{out}.
+
+\appendix
+% \section{Rayleigh wave, Love wave and interface wave \citep{Komatitsch_1997_MSE}}
+% 
+% When a homogeneous elastic domain is limited by a free surface (corresponding to a condition of zero traction on the surface), there is a particular type of wave, highlighted by Lord Rayleigh (Rayleigh, 1887), and corresponding waves propagating along the surface of the medium, in a neighborhood thereof, without, however, entering the medium (evanescent wave with depth). These waves are called surface waves, or Rayleigh waves. These waves travel at a speed $V_R$ always lower than that of the S wave (Landau and Lifchitz, 1953), defined as the solution of
+% \begin{equation}
+% (\frac{V_R}{V_s})^6 -8 (\frac{V_R}{V_s})^4 + 8 (\frac{V_R}{V_s})^2 (3- 2 (\frac{V_s}{V_p})^2) -16 (1-(\frac{V_s}{V_p})^2) =0,
+% \end{equation}
+% where $V_R/V_s$ depends only on the Poisson's ratio
+% \begin{equation}
+%  \frac{V_s}{V_p}=\sqrt{ \frac{1-2\mu}{2(1-\nu)}}
+% \end{equation}
+% Viktorov (1967) finds by adjustment the following empirical law
+% \begin{equation}
+%  \frac{V_R}{V_s}=\frac{0.862 + 1.14\mu}{1+\mu}
+% \end{equation}
+% 
+% The Rayleigh wave on the surface of a planar homogeneous medium is non-dispersive. The wave will be dispersive only if
+% heterogeneities of elastic properties are present in the thickness where the Rayleigh wave propagates, by
+% example in the case of a thin layer of slow speed located on a homogeneous half-space of faster speed.
+% 
+% In the case of a medium whose surface has a curvature (topography), this induces a dispersion of
+% the Rayleigh wave even if the medium is homogeneous (Pilant, 1979). The dispersion is then strongly influenced
+% by the value of the curvature relative to the characteristic wavelength of the propagating Rayleigh wave
+% in the middle. Note that in the case of a Rayleigh wave encountering a strong curvature of the surface,
+% Rayleigh wave mode conversions to volume waves can also occur (Rulf, 1969).
+% 
+% The Rayleigh wave is easily recognizable by its retrograde elliptical polarization in the plane of propagation.
+% A three-component recorder placed on the surface of the ground will record it on both the horizontal component
+% parallel to the direction of propagation, and on the vertical component.
+% 
+% Love (1911) also showed that a surface wave, oscillating perpendicular to the plane of propagation, can
+% exist when a layer of different elastic properties is located on the surface of a half-space. Such a wave is
+% called Love wave. Unlike the Rayleigh wave, the Love wave can not exist if the half-space is total-
+% homogeneous. The Love wave is moreover always dispersive. These waves are accompanied by a horizontal movement of the
+% ground. A three-component recorder placed on the surface of the ground will record them on the perpendicular horizontal component
+% to the direction of propagation.
+% 
+% In the case of an interface between two solids, or between a fluid and a solid, an evanescent solution can also
+% exist and spread along the interface. Such modes are called interface waves, or even Stoneley waves
+% (Stoneley, 1924). It should be noted, however, that such solutions only exist with significant amplitude
+% for a relatively small range of densities and elastic properties of the materials in contact (Pilant, 1979).
+% For example, in the case of two solids in contact, the velocities S of the two media must be close so that one
+% significant interface wave propagates.
+
+
+\section{Radiation pattern analysis \citep{Kamath_2017_EFI1}}
+
+Consider frequency domain wave equation
+\begin{equation}
+ -\omega^2 \rho u_i -\partial_j(c_{ijkl} \partial_l u_k )= f_i
+\end{equation}
+Similarly, the perturbed wave field satisfy the same wave equation
+\begin{equation}
+-\omega^2 (\rho+\delta\rho)( u_i+\delta u_i) -\partial_j((c_{ijkl}+\delta c_{ijkl}) \partial_l (u_k+\delta u_k) )= f_i
+\end{equation}
+Under Born approximation, subtracting the above two equations gives
+\begin{equation}
+ -\rho \omega^2 \delta u_i -\partial_j(c_{ijkl} \partial_l \delta u_k )= \omega^2 \delta \rho u_i + \partial_j (\delta c_{ijkl}\partial_l u_k)
+\end{equation}
+The representation theorem using the Green’s function for the $n=1,2,3$ component of the displacement field
+\begin{equation}
+u_n(\mathbf{x}_r,\omega)= \int_\Omega \mathrm{d}\mathbf{x}' G_{ni}(\mathbf{x}_r,\mathbf{x}',\omega) h_i(\mathbf{x}',\omega) 
+\end{equation}
+yields
+\begin{equation}
+ \delta u_n=\int_\Omega \mathrm{d}\mathbf{x}' G_{ni}[  \omega^2 \delta \rho u_i + \partial_j (\delta c_{ijkl}\partial_l u_k)]
+ =\int_\Omega \mathrm{d}\mathbf{x}' G_{ni} \omega^2 \delta \rho u_i 
+ +\underbrace{\int_{\partial\Omega} G_{ni} \delta c_{ijkl}\partial_l u_k n_j\mathrm{d}S }_{BC=0}
+ -\int_\Omega \mathrm{d}\mathbf{x}' \partial_j G_{ni} \delta c_{ijkl}\partial_l u_k\
+\end{equation}
+We replace the displacement field by the product between the source at $\mathbf{x}_s$ and the Green's function  $ u_k(\mathbf{x}',\mathbf{x}_s,\omega)=f_m(\mathbf{x}_s,\omega) G_{km}(\mathbf{x}',\mathbf{x}_s,\omega)$
+\begin{equation}\label{eq:deltau}
+\begin{split}
+ \delta u_n=&\int_\Omega \mathrm{d}\mathbf{x}' G_{ni} \omega^2 \delta\rho u_i  -\int_\Omega \mathrm{d}\mathbf{x}' \partial_j G_{ni} \delta c_{ijkl}\partial_l u_k
+ =\int_\Omega \mathrm{d}\mathbf{x}' G_{ni} \omega^2  G_{im} f_m\delta\rho   -\int_\Omega \mathrm{d}\mathbf{x}' \partial_j G_{ni}\partial_l G_{km} f_m  \delta c_{ijkl}
+ \end{split}
+\end{equation}
+ Denote $\mathbf{p}^s$ and $\mathbf{p}^r$ are the unit slowness vector connecting the source $\mathbf{x}_s$ and the receiver $\mathbf{x}_r$ with the point scatter $\mathbf{x}'$. Applying the stationary phase method, the asymptotic (high-frequency) representation of the Green's function is given by \citep[eqn 2.5.75]{Vavryvcuk_2007_AGF,Cerveny_2001_SRT}
+\begin{equation}
+ G_{ni}(\mathbf{x}_r,\mathbf{x}',\omega)= \frac{1}{4\pi\rho}\frac{ g_n^r g_i^r}{v_g^r\sqrt{K}} \frac{1}{R^r} \exp(i\frac{\pi}{2}\sigma_0 + i\omega\frac{\mathbf{p}^r}{v^r} \cdot(\mathbf{x}_r-\mathbf{x}')); 
+ G_{km}(\mathbf{x}',\mathbf{x}_s,\omega)=\frac{1}{4\pi\rho}\frac{ g_m^s g_k^s}{v_g^s\sqrt{K}} \frac{1}{R^s} \exp(i\frac{\pi}{2}\sigma_0 + i\omega\frac{\mathbf{p}^s}{v^s} \cdot(\mathbf{x}'-\mathbf{x}_s)); 
+\end{equation}
+where $K=K_1 K_2$ is the Gaussian curvature of the slowness surface, $g_n$ and $g_i$ are two unit polarization vectors associated with $G_ni$; $v_g^s$ and $v_g^r$ are the group velocity, and $\sigma_0=1-\frac{1}{2} sgn K_1-\frac{1}{2}sgn K_2$. Inserting the above asymptotic expression into \eqref{eq:deltau} gives
+\begin{equation}
+ \delta u_n =-\int_\Omega \mathrm{d}\mathbf{x}' \frac{\omega^2}{v_g^s v_g^r} f_m A(\mathbf{x}_s,\mathbf{x}') A(\mathbf{x}',\mathbf{x}_r) 
+  g_n^r g_m^s \left( -g_i^r g_i^s v_g^r v_g^s \delta\rho +   p_j^r g_i^r p_l^s g_k^s \delta c_{ijkl} \right)
+\end{equation}
+The radiation pattern is then given by 
+\begin{equation}
+ \Omega= -g_i^r g_i^s v_g^r v_g^s \delta\rho +  p_j^r g_i^r p_l^s g_k^s \delta c_{ijkl} 
+\end{equation}
+which only depends on the subsurface point perturbations and on the incoming (incident) and outgoing (diffracted) wave modes. It does not depend on the source type (force and
+moment) or the wave type recorded at the receiver (stresses or displacements).
+
+\begin{figure}
+\centering
+ \includegraphics[width=0.35\linewidth]{scattering.png}
+ \caption{Geometry of the scattering experiment: $\mathbf{x}_s$ is the source, $\mathbf{x}_r$ is the receiver and the $\mathbf{x}'$ is the scattering point. $\theta$ is the incident angle from the source to the scatter, $\phi$ is the angle from the scatter to the receiver with the upward vertical direction. For transmitted wave, $\varphi=\theta + \pi$; for reflected wave, $\varphi=-\theta$.}\label{fig:scattering}
+\end{figure}
+
+Let us now consider 2D source-receiver geometry as shown in Fig.~\ref{fig:scattering}. In transmission regime, the compoents of the unit slowness  and the polarization vector will be the same for P-waves:
+\begin{equation}
+\begin{split}
+ \mathbf{p}^s=(p_1^s,p_3^s)=(-\sin\theta,\cos\theta),
+ \mathbf{g}^s=(g_1^s,g_3^s)=(-\sin\theta,\cos\theta);\\
+ \mathbf{p}^r=(p_1^r,p_3^r)=(\sin\varphi,\cos\varphi),
+ \mathbf{g}^r=(g_1^r,g_3^r)=(\sin\varphi,\cos\varphi).
+ \end{split}
+\end{equation}
+Then the coefficients in the front of the radiation pattern for $c_{ij}$ are 
+\begin{equation}
+\begin{split}
+ \Omega(c_{11})=&p_1^s g_1^s p_1^r g_1^r=\sin^2\theta \sin^2\varphi\\
+ \Omega(c_{33})=&p_3^s g_3^s p_3^r g_3^r=\cos^2\theta \cos^2\varphi\\
+ \Omega(c_{13})=&p_1^s g_1^s p_3^r g_3^r+p_3^s g_3^s p_1^r g_1^r=\sin^2\theta \cos^2\varphi + \cos^2\theta\sin^2\phi\\
+ \Omega(c_{55})=&p_1^s g_3^s p_1^r g_3^r+p_1^s g_3^s p_3^r g_1^r+p_3^s g_1^s p_1^r g_3^r+p_3^s g_1^s p_3^r g_1^r=\sin2\theta\sin2\varphi
+ \end{split}
+\end{equation}
+For SV-waves, the unit slowness vector are orthogonal to the polarization vector:
+\begin{equation}
+\begin{split}
+ \mathbf{p}^s=(p_1^s,p_3^s)=(-\sin\theta,\cos\theta),
+ \mathbf{g}^s=(g_1^s,g_3^s)=(\cos\theta,\sin\theta);\\
+ \mathbf{p}^r=(p_1^r,p_3^r)=(\sin\varphi,\cos\varphi),
+ \mathbf{g}^r=(g_1^r,g_3^r)=(-\cos\varphi,\sin\varphi).
+ \end{split}
+\end{equation}
+Then the coefficients in the front of the radiation pattern for $c_{ij}$ are 
+\begin{equation}
+\begin{split}
+ \Omega(c_{11})=&p_1^s g_1^s p_1^r g_1^r=\sin\theta\cos\theta \sin\varphi\cos\phi\\
+ \Omega(c_{33})=&p_3^s g_3^s p_3^r g_3^r=\sin\theta\cos\theta \sin\varphi\cos\phi\\
+ \Omega(c_{13})=&p_1^s g_1^s p_3^r g_3^r+p_3^s g_3^s p_1^r g_1^r=-2\sin\theta \cos\theta \cos\varphi\sin\varphi\\
+ \Omega(c_{55})=&p_1^s g_3^s p_1^r g_3^r+p_1^s g_3^s p_3^r g_1^r+p_3^s g_1^s p_1^r g_3^r+p_3^s g_1^s p_3^r g_1^r=\sin^2\varphi-\cos^2\varphi
+ \end{split}
+\end{equation}
+
+
+The parameterization $(\rho,V_h,V_p,V_s,V_{nmo})$ by
+\begin{equation}
+ c_{11}=\rho V_h^2; c_{33}=\rho V_p^2; c_{13}=\rho \sqrt{(V_p^2-V_s^2) (V_{nmo}^2-V_s^2) }-\rho V_s^2, c_{55}=\rho V_s^2
+\end{equation}
+yields (under constant $V_p/V_s$ ratio assumption in homogeneous isotropic medium, $V_p=V_h=V_{nmo}=2V_s$)
+\begin{equation}
+\begin{split}
+ \delta c_{11}=&\delta\rho + 2\rho V_h \delta V_h;\\
+ \delta c_{33}=&\delta\rho + 2\rho V_p \delta V_p;\\
+ \delta c_{13}=&\delta\rho + \rho V_p(\delta V_p +\delta V_{nmo}-\delta V_s );\\
+ \delta c_{55}=&\delta\rho + 2\rho V_s \delta V_s.
+ \end{split}
+\end{equation}
+leading to the following radiation patterns
+\begin{equation}
+\begin{split}
+ \Omega(V_p)=&2\rho V_p\Omega(c_{33})+\rho V_p \Omega(c_{13})\\
+ \Omega(V_h)=&2\rho V_h\Omega(c_{11})\\
+ \Omega(V_{nmo})=&\rho V_p\Omega(c_{13})\\
+ \Omega(V_s)=&2\rho V_s\Omega(c_{55})-\rho V_p\Omega(c_{13})\\
+ \Omega(\rho')=&\Omega(\rho)+\Omega(c_{11})+\Omega(c_{13})+\Omega(c_{33})+\Omega(c_{55})
+ \end{split}
+\end{equation}
+
+
+
+
+
+
+
+
+
+
+
+\newpage
+\bibliographystyle{apalike}
+\bibliography{biblioseiscope,bibliotmp}
+
+
+
+\end{document}
