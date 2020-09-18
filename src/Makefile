@@ -4,26 +4,21 @@ CFLAGS= -g -Wall
 #FFTW_INC =/home/pyang/software_alias/external/gcc/include/fftw # /applis/site/stow/gcc_4.4.6/fftw_3.3.3/include
 #FFTW_LIB =/home/pyang/software_alias/external/gcc/lib64  # /applis/site/stow/gcc_4.4.6/fftw_3.3.3/lib
 
-
 BIN = ../bin
-# LIB = 	-L$(FFTW_LIB) -lfftw3 	-lm -lmpi -fopenmp 
+# LIB = -L$(FFTW_LIB) -lfftw3 	-lm -lmpi -fopenmp 
 # INC = -I../include -I$(FFTW_INC)
 LIB = -lfftw3 	-lm -lmpi -fopenmp 
 INC = -I../include 
 SRC = $(wildcard *.c)
 OBJ = $(SRC:.c=.o)
 
-
-
-
 all: clean sem2d
-
-#important to have lflags here to compile with openmp
-%.o: %.c
-	$(CC) $(CFLAGS) -c $^ -o $@ $(INC) $(LIB)
 
 sem2d:	$(OBJ)
 	$(CC) $(CFLAGS) -o $(BIN)/sem2d  $(OBJ) $(LIB)
+
+%.o: %.c
+	$(CC) $(CFLAGS) -c $^ -o $@ $(INC) $(LIB)
 
 clean:
 	find . -name "*.o"   -exec rm {} \;
