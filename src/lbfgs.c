@@ -251,7 +251,7 @@ void line_search(int n, //dimension of x
 	    if(opt->verb){
 		printf("line search %d\n", opt->ils);
 		printf("alp1=%f   alp2=%f    alp=%f\n",alpha1, alpha2, opt->alpha);
-		printf("f(x+alp*d)=%e    f(x)+m1*alp*<G[f(x)]|d>=%e\n", opt->fk, fxx);
+		printf("f(x+alp*d)=%e    f(x)+m1*alp*<G[f(x)]|d>=%e\n", fcost, fxx);
 		printf("<G[f(x+alp*d)]|d>=%e    m2*<G[f(x)]|d>=%e\n", m3, m2);
 		printf("------------------------------------------------\n");
 	    }
