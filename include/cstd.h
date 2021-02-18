@@ -1,3 +1,6 @@
+#ifndef cstd_h
+#define cstd_h
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -11,9 +14,6 @@
 #include <complex.h>
 #include <limits.h>
 
-#ifndef PI
-#define PI (3.141592653589793)
-#endif
 #ifndef NULL
 #define NULL	((void *)0)
 #endif
@@ -83,21 +83,34 @@ void free1double (double *p);
 void free2double (double **p);
 void free3double (double ***p);
 
-complex *alloc1complex (size_t n1);
-complex *realloc1complex (complex *v, size_t n1);
-complex **alloc2complex (size_t n1, size_t n2);
-complex ***alloc3complex (size_t n1, size_t n2, size_t n3);
-void free1complex (complex *p);
-void free2complex (complex **p);
-void free3complex (complex ***p);
+
+float _Complex *alloc1complexf(size_t n1);
+float _Complex *realloc1complexf(float _Complex *v, size_t n1);
+float _Complex **alloc2complexf(size_t n1, size_t n2);
+float _Complex ***alloc3complexf(size_t n1, size_t n2, size_t n3);
+float _Complex ****alloc4complexf(size_t n1, size_t n2, size_t n3, size_t n4);
+void free1complexf(float _Complex *p);
+void free2complexf(float _Complex **p);
+void free3complexf(float _Complex ***p);
+void free4complexf(float _Complex ****p);
+
+double _Complex *alloc1complex(size_t n1);
+double _Complex *realloc1complex(double _Complex *v, size_t n1);
+double _Complex **alloc2complex(size_t n1, size_t n2);
+double _Complex ***alloc3complex(size_t n1, size_t n2, size_t n3);
+double _Complex ****alloc4complex(size_t n1, size_t n2, size_t n3, size_t n4);
+void free1complex(double _Complex *p);
+void free2complex(double _Complex **p);
+void free3complex(double _Complex ***p);
+void free4complex(double _Complex ****p);
 
 char *alloc1char(size_t n1);
 char *realloc1char(char *v, size_t n1);
 void free1char(char *p);
 
 /* GLOBAL DECLARATIONS */
-int xargc; 
-char **xargv;
+extern int xargc; 
+extern char **xargv;
 
 /* FUNCTION PROTOTYPES */
 
@@ -150,3 +163,4 @@ double eatod(char *s);
 void err(char *fmt, ...);
 void warn(char *fmt, ...);
 
+#endif

@@ -3,6 +3,9 @@
   Copyright (c) Colorado School of Mines, 2011.
   All rights reserved.                       
 */
+#ifdef segy_h
+#define segy_h
+
 typedef struct {	/* segy - trace identification header */
 	int tracl;	/* Trace sequence number within line
 			   --numbers continue to increase if the
@@ -606,11 +609,12 @@ typedef struct {	/* bhed - binary header */
 typedef struct {
     trace_header *trhdr; //240 byte
     float **trace;
-} su_type;
+} su_t;
 
 typedef struct {
     char texthdr[3200]; //3200 byte
     bhed binhdr; // 400 byte
-    su_type *sufile;
-} segy_type;
+    su_t *sufile;
+} segy_t;
 
+#endif
