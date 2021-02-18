@@ -51,4 +51,5 @@ void write_data(pbdir_t * pbdir)
     fwrite(pbdir->dcal_vx[0], pbdir->nt*acqui->nrec*sizeof(float), 1, fp);
     fclose(fp);
   }
+
 }

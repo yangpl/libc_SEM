@@ -21,7 +21,7 @@ void invert_source(acqui_t *acqui, pbdir_t *pbdir)
   char number[5]; 
   char *fname, *newfname;
 
-  if(!getparint("pbdir->isrcpershot", &pbdir->isrcpershot)) pbdir->isrcpershot = 0;
+  if(!getparint("isrcpershot", &pbdir->isrcpershot)) pbdir->isrcpershot = 0;
   // = 1,estimate one source per shot;  = 0, estimate one source for all shots
 
   //-----------------------------------------------------------------------
@@ -49,7 +49,7 @@ void invert_source(acqui_t *acqui, pbdir_t *pbdir)
 
     timestepping_prediction(pbdir, it, adj);
     timestepping_resolution(pbdir, it, adj);
-    add_source(pbdir, it, adj);
+    add_source(pbdir, it);
     apply_abc(pbdir, adj);
     timestepping_correction(pbdir, it, adj);
 

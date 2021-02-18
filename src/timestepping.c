@@ -211,7 +211,7 @@ void timestepping_resolution(pbdir_t *pbdir, int it, int adj)
 
 }
 
-void add_source(pbdir_t *pbdir, int it, int adj)
+void add_source(pbdir_t *pbdir, int it)
 /*< add source term in forward modeling at step [it]>*/
 {
   int k,is,i1,i2,ie1,ie2,igll1,igll2;
@@ -219,13 +219,8 @@ void add_source(pbdir_t *pbdir, int it, int adj)
   float dxi_dz, dxi_dx, deta_dz, deta_dx,jac2d;
   float **az, **ax;
   
-  if(adj){
-    az = pbdir->adj_az;
-    ax = pbdir->adj_ax;
-  }else{
-    az = pbdir->fwd_az;
-    ax = pbdir->fwd_ax;
-  }
+  az = pbdir->fwd_az;
+  ax = pbdir->fwd_ax;
   src = pbdir->wlt[it];
 
   //1. source - point force

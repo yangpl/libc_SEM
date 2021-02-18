@@ -122,15 +122,15 @@ void checkpoint_transfer(pbdir_t *pbdir, int c2w, int ic)
 /*< transfer checkpoint to wavefield or vice verse >*/
 {
   if(c2w){//checkpoint to wavefield
-    memcpy(pbdir->fwd_uz[0], pbdir->cp_uz[ic][0], pbdir->ng1*pbdir->ng2*sizeof(float));
-    memcpy(pbdir->fwd_ux[0], pbdir->cp_ux[ic][0], pbdir->ng1*pbdir->ng2*sizeof(float));
-    memcpy(pbdir->fwd_vz[0], pbdir->cp_vz[ic][0], pbdir->ng1*pbdir->ng2*sizeof(float));
-    memcpy(pbdir->fwd_vx[0], pbdir->cp_vx[ic][0], pbdir->ng1*pbdir->ng2*sizeof(float));
+    memcpy(pbdir->fwd_uz[0], pbdir->cp_uz[ic][0], pbdir->ng12*sizeof(float));
+    memcpy(pbdir->fwd_ux[0], pbdir->cp_ux[ic][0], pbdir->ng12*sizeof(float));
+    memcpy(pbdir->fwd_vz[0], pbdir->cp_vz[ic][0], pbdir->ng12*sizeof(float));
+    memcpy(pbdir->fwd_vx[0], pbdir->cp_vx[ic][0], pbdir->ng12*sizeof(float));
   }else{//wavefield to checkpoint	    	       
-    memcpy(pbdir->cp_uz[0], pbdir->fwd_uz[0], pbdir->ng1*pbdir->ng2*sizeof(float));
-    memcpy(pbdir->cp_ux[0], pbdir->fwd_ux[0], pbdir->ng1*pbdir->ng2*sizeof(float));
-    memcpy(pbdir->cp_vz[0], pbdir->fwd_vz[0], pbdir->ng1*pbdir->ng2*sizeof(float));
-    memcpy(pbdir->cp_vx[0], pbdir->fwd_vx[0], pbdir->ng1*pbdir->ng2*sizeof(float));
+    memcpy(pbdir->cp_uz[0], pbdir->fwd_uz[0], pbdir->ng12*sizeof(float));
+    memcpy(pbdir->cp_ux[0], pbdir->fwd_ux[0], pbdir->ng12*sizeof(float));
+    memcpy(pbdir->cp_vz[0], pbdir->fwd_vz[0], pbdir->ng12*sizeof(float));
+    memcpy(pbdir->cp_vx[0], pbdir->fwd_vx[0], pbdir->ng12*sizeof(float));
   }
 
 }

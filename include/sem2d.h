@@ -128,7 +128,7 @@ void timestepping_init(pbdir_t *pbdir, int adj);
 void timestepping_close(pbdir_t *pbdir, int adj);
 void timestepping_prediction(pbdir_t *pbdir, int it, int adj);
 void timestepping_resolution(pbdir_t *pbdir, int it, int adj);
-void add_source(pbdir_t *pbdir, int it, int adj);
+void add_source(pbdir_t *pbdir, int it);
 void timestepping_correction(pbdir_t *pbdir, int it, int adj);
 
 //==================================================================

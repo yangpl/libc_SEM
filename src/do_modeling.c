@@ -48,7 +48,7 @@ void do_modeling(pbdir_t *pbdir, acqui_t *acqui)
     time_now = MPI_Wtime();
     timestepping_prediction(pbdir, it, adj);
     timestepping_resolution(pbdir, it, adj);
-    add_source(pbdir, it, adj);
+    add_source(pbdir, it);
     apply_abc(pbdir, adj);
     timestepping_correction(pbdir, it, adj);
     time_forward += MPI_Wtime()-time_now; 

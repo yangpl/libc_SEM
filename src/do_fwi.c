@@ -100,13 +100,13 @@ void do_fwi(pbdir_t *pbdir, acqui_t *acqui)
     if(opt->verb){
       opt->gk_norm = l2norm(fwi->n, opt->g);
       fp = fopen("iterate.txt","w");
-      fprintf(fp," == == == == == == == == == == == == == == == == == == == == == == == == == == == == == \n");
+      fprintf(fp,"==========================================================\n");
       fprintf(fp,"l-BFGS memory length: %d\n",opt->npair);
       fprintf(fp,"Maximum number of iterations: %d\n",opt->niter);
       fprintf(fp,"Convergence tolerance: %3.2e\n", opt->tol);
       fprintf(fp,"maximum number of line search: %d\n",opt->nls);
       fprintf(fp,"initial step length: alpha = %g\n",opt->alpha);
-      fprintf(fp," == == == == == == == == == == == == == == == == == == == == == == == == == == == == == \n");
+      fprintf(fp,"==========================================================\n");
       fprintf(fp,"iter    fk       fk/f0      ||gk||    alpha    nls   ngrad\n");
       fclose(fp);
     }
@@ -155,7 +155,7 @@ void do_fwi(pbdir_t *pbdir, acqui_t *acqui)
       if(opt->flag == 2){
 	if(opt->verb) {
 	  fp = fopen("iterate.txt","a");
-	  fprintf(fp, " == >Line search failed!\n");
+	  fprintf(fp,"==> Line search failed!\n");
 	  fclose(fp);
 	}
 	break;
@@ -172,7 +172,7 @@ void do_fwi(pbdir_t *pbdir, acqui_t *acqui)
       if(opt->fk < opt->tol * opt->f0){
 	if(opt->verb){
 	  fp = fopen("iterate.txt","a");
-	  fprintf(fp, " == >Convergence reached!\n");
+	  fprintf(fp,"==> Convergence reached!\n");
 	  fclose(fp);
 	}
 	break;
