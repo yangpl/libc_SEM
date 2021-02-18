@@ -6,25 +6,25 @@
 #include "cstd.h"
 #include "sem2d.h"
 
-void setup_rho_cij(float **rho, float **vp, float **vs)
+void setup_rho_cij(pbdir_t *pbdir)
 /*< set up rho + cij in SEM modeling engine with physics check >*/
 {
-    int i1,i2;
+  int i1,i2;
 
-    for(i2=0; i2<ng2; i2++){
-        for(i1=0; i1<ng1; i1++){
-	    //check physics consistency according to given vp and vs
-	    if(vp[i2][i1]<vs[i2][i1]) err("code stopped because vp<vs is detected!");
-	    //check elastic matrix C is positive definite
-	    if(vs[i2][i1]<=0) err("code stopped because vs<=0 is detected");
+  for(i2 = 0; i2<pbdir->ng2; i2++){
+    for(i1 = 0; i1<pbdir->ng1; i1++){
+      //check physics consistency according to given pbdir->vp and pbdir->vs
+      if(pbdir->vp[i2][i1]<pbdir->vs[i2][i1]) err("code stopped because vp<vs is detected!");
+      //check elastic matrix C is positive definite
+      if(pbdir->vs[i2][i1] <= 0) err("code stopped because vs <= 0 is detected");
 
-            c11[i2][i1]=c33[i2][i1]=rho[i2][i1]*vp[i2][i1]*vp[i2][i1];
-            c13[i2][i1]=rho[i2][i1]*(vp[i2][i1]*vp[i2][i1]-2.*vs[i2][i1]*vs[i2][i1]);
-            c55[i2][i1]=rho[i2][i1]*vs[i2][i1]*vs[i2][i1];
+      pbdir->c11[i2][i1] = pbdir->c33[i2][i1] = pbdir->rho[i2][i1]*pbdir->vp[i2][i1]*pbdir->vp[i2][i1];
+      pbdir->c13[i2][i1] = pbdir->rho[i2][i1]*(pbdir->vp[i2][i1]*pbdir->vp[i2][i1]-2.*pbdir->vs[i2][i1]*pbdir->vs[i2][i1]);
+      pbdir->c55[i2][i1] = pbdir->rho[i2][i1]*pbdir->vs[i2][i1]*pbdir->vs[i2][i1];
 
-	    if(c11[i2][i1]*c33[i2][i1]<=c13[i2][i1]*c13[i2][i1]) 
-		err("code stopped because c11*c33<=c13 is detected");
-        }
+      if(pbdir->c11[i2][i1]*pbdir->c33[i2][i1] <= pbdir->c13[i2][i1]*pbdir->c13[i2][i1]) 
+	err("code stopped because c11*c33 <= c13 is detected");
     }
+  }
 }
 
