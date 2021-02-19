@@ -24,7 +24,9 @@ int main(int argc, char **argv)
     if(!getparint("mode", &pbdir->mode)) pbdir->mode = 0;
     if(iproc == 0){
 	printf("=====================================================\n");
-	printf("           Welcome to 2D SEM code                    \n");
+	printf("      Welcome to 2D SEM for modeling and inversion   \n");
+	printf("          Copyright (c) Pengliang Yang               \n");
+	printf("           2018, Univ. Grenoble Alpes                \n");
 	printf("=====================================================\n");
 	if(pbdir->mode == 0) printf(" Forward modeling \n");
 	else if(pbdir->mode == 1) printf(" FWI for medium parameters \n");
@@ -44,7 +46,7 @@ int main(int argc, char **argv)
     mesh_proj(pbdir, 1, pbdir->fdrho,pbdir->rho);
     mesh_proj(pbdir, 1, pbdir->fdvp,pbdir->vp);
     mesh_proj(pbdir, 1, pbdir->fdvs,pbdir->vs);
-
+    
     //====================dothejobhere========================
     if(pbdir->mode == 0) do_modeling(pbdir, acqui); //mode = 0
     else if(pbdir->mode == 2) do_rtm(pbdir, acqui); //mode = 2

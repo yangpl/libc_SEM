@@ -30,11 +30,12 @@ void pbdir_init(pbdir_t *pbdir)
   if(!getparfloat("d1", &pbdir->d1)) err("must give d1 =  for FD grid"); 
   if(!getparfloat("d2", &pbdir->d2)) err("must give d2 =  for FD grid");
   if(!getparfloat("freqmax", &pbdir->freqmax)) err("must give freqmax =  for wavelet");
+
   if(!getparstring("wltfile",&wltfile)) err("mute give wltfile =  ");
   if(!(getparstring("vpfile",&vpfile))) err("must give vpfile =  ");
   if(!(getparstring("vsfile",&vsfile))) err("must give vsfile =  ");
   if(!(getparstring("rhofile",&rhofile))) err("must give rhofile =  ");
-  if(!(getparstring("topofile",&topofile))) err("must give rhofile =  ");
+  if(!(getparstring("topofile",&topofile))) err("must give topofile =  ");
 
   pbdir->ng1 = pbdir->ne1*pbdir->N+1; //global number of degree of freedom
   pbdir->ng2 = pbdir->ne2*pbdir->N+1; //global number of degree of freedom

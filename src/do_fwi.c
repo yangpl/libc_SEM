@@ -16,9 +16,12 @@ void do_fwi(pbdir_t *pbdir, acqui_t *acqui)
   int iter,offset,i,j;
   float fcost;
   lbfgs_optim *opt; //pointer for lbfgs_optim parameters
+  fwi_t *fwi;
   FILE *fp = NULL;
 
+  fwi = (fwi_t *) malloc(sizeof(fwi_t));
   opt = (lbfgs_optim *) malloc(sizeof(lbfgs_optim));
+
   if(!getparint("niter", &opt->niter)) opt->niter = 50;//maximum number of iterations
   if(!getparint("nls", &opt->nls)) opt->nls = 20;//maximum number of line searches
   if(!getparfloat("tol", &opt->tol)) opt->tol = 1e-8;//convergence tolerance 
@@ -27,9 +30,8 @@ void do_fwi(pbdir_t *pbdir, acqui_t *acqui)
   if(!getparfloat("m2", &opt->m2)) opt->m2 = 0.9;  //Nocedal value for Wolfe condition
   if(!getparfloat("alpha", &opt->alpha)) opt->alpha = 1.;//initial step length
   if(!getparint("bound", &opt->bound)) opt->bound = 0;//use bounds or not
-  if(iproc == 0) opt->verb = 1;//output message only on process 0
-  else opt->verb = 0; //other process are silent.
-
+  opt->verb =(iproc==0)? 1:0;//output message only on process 0
+  
   if(!(fwi->npar = countparval("invpar")))
     err("must give inversion parameter index invpar =  vector");
   fwi->invpar = alloc1int(fwi->npar);
@@ -64,10 +66,10 @@ void do_fwi(pbdir_t *pbdir, acqui_t *acqui)
       }
     }
   }
+
   fg_fwi_init(acqui, pbdir, fwi);
-    
   if(pbdir->mode == 3) {//invert for source wavelet
-    invert_source();
+    invert_source(acqui, pbdir);
   }else if(pbdir->mode == 1||pbdir->mode == 4) {//FWI or simply output FWI gradient
     setup_rho_cij(pbdir);//setup parameters used in SEM modeling engine
     //copy vs into x to avoid empty x to overwrite rho, vp and vs
@@ -84,9 +86,11 @@ void do_fwi(pbdir_t *pbdir, acqui_t *acqui)
 	offset += pbdir->ng12;
       }
     }
-    fp = fopen("param_init","wb");
-    fwrite(opt->x, fwi->n*sizeof(float),1,fp);
-    fclose(fp);
+    if(iproc==0){
+      fp = fopen("param_init","wb");
+      fwrite(opt->x, fwi->n*sizeof(float),1,fp);
+      fclose(fp);
+    }
     //parameter_scaling(true, x, n);
     fcost = fg_fwi(opt->x, opt->g);
   }

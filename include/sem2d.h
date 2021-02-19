@@ -174,6 +174,6 @@ void scale_gradient(pbdir_t *pbdir, float **quotient, float **grho,
 void convert_gradient(float **grho, float **gc11, float **gc13, float **gc33, float **gc55,
 		      float **gvp, float **gvs);
 
-void parameter_scaling(int logtran, float *x, int n);
+void log_exp_scaling(int flag, int n, float *x, float *y);
 
 #endif

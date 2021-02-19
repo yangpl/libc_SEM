@@ -23,10 +23,12 @@ void fg_fwi_init(acqui_t *acqui_, pbdir_t *pbdir_, fwi_t *fwi_)
   if(!getparint("dr", &pbdir->dr)) pbdir->dr = 8;//decimation ratio from CFL to Nyquist
   if(pbdir->nt%pbdir->dr != 0) err("nt must be a multiple of dr!");
 
+  
+  
   pbdir->cpit = alloc1int(pbdir->nc);
   pbdir->valence = alloc2float(pbdir->ng1, pbdir->ng2);
   mesh_valence_init(pbdir);
-
+  printf("ok\n");
   if(pbdir->idat_vz == 1) {
     pbdir->dobs_vz = alloc2float(pbdir->nt, acqui->nrec);
     pbdir->dcal_vz = alloc2float(pbdir->nt, acqui->nrec);
@@ -43,9 +45,13 @@ void fg_fwi_init(acqui_t *acqui_, pbdir_t *pbdir_, fwi_t *fwi_)
     memset(pbdir->dcal_vx[0],0,pbdir->nt*acqui->nrec*sizeof(float));
     memset(pbdir->dres_vx[0],0,pbdir->nt*acqui->nrec*sizeof(float));
   }
+  printf("ok\n");
+
   read_data(pbdir);//read observed data
+  printf("ok\n");
   setup_data_weight();
 
+  printf("ok\n");
 }
 
 void fg_fwi_close()
@@ -64,8 +70,8 @@ void fg_fwi_close()
     free2float(pbdir->dres_vx);
   }
 
-
 }
+
 
 float fg_fwi(float *x, float *g)
 /*< misfit function and gradient evaluation of FWI >*/
@@ -151,7 +157,7 @@ float fg_fwi(float *x, float *g)
     if(iproc == 0 && it%50 == 0) printf("it-----%d\n", it);
 
     //---------------1. adjoint simulation----------------------
-    adj = 0;
+    adj = 1;
     timestepping_prediction(pbdir, it, adj);
     timestepping_resolution(pbdir, it, adj);
     add_adjoint_source(acqui, pbdir, it);
@@ -177,7 +183,7 @@ float fg_fwi(float *x, float *g)
   	}
   	for(i = 1,itt = pbdir->cpit[ic]*pbdir->dr+1; itt <= it; itt++){
   	  //forward modeling
-	  adj = 1;
+	  adj = 0;
 	  timestepping_prediction(pbdir, it, adj);
 	  timestepping_resolution(pbdir, it, adj);
 	  add_source(pbdir, it);
