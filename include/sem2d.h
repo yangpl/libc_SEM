@@ -81,7 +81,7 @@ typedef struct{
 typedef struct {
   int n;//total number of unknowns in inversion
   int npar;//number of parameters to invert by FWI
-  int *invpar;//index of the inversion parameters
+  int *idxpar;//index of the inversion parameters
   float *maxpar, *minpar; //upper and lower bounds of inversion parameters
 
 } fwi_t;
@@ -150,9 +150,10 @@ void rtm_adjoint_source(acqui_t *acqui, pbdir_t *pbdir);
 void add_adjoint_source(acqui_t *acqui, pbdir_t *pbdir, int it);
 
 //==================================================================
-void fg_fwi_init(acqui_t *acqui, pbdir_t *pbdir, fwi_t *fwi);
+void fg_fwi_init(acqui_t *acqui_, pbdir_t *pbdir_, fwi_t *fwi_);
 void fg_fwi_close();
 float fg_fwi(float *x, float *g);
+void precondition(float *x);
 
 //==================================================================
 void cp_binomial_redistribute(int *p, int l, int c);
@@ -162,7 +163,7 @@ void checkpoint_close(pbdir_t *pbdir);
 void checkpoint_transfer(pbdir_t *pbdir, int c2w, int ic);
 
 //==================================================================
-void setup_data_weight();
+void setup_data_weight(acqui_t *acqui, pbdir_t *pbdir);
 
 //==================================================================
 void gradient_quotient(float **quotient);

@@ -16,12 +16,12 @@ void timestepping_init(pbdir_t *pbdir, int adj)
     pbdir->adj_vx = alloc2float(pbdir->ng1, pbdir->ng2);
     pbdir->adj_az = alloc2float(pbdir->ng1, pbdir->ng2);
     pbdir->adj_ax = alloc2float(pbdir->ng1, pbdir->ng2);
-    memset(pbdir->adj_uz[0], 0, pbdir->ng1*pbdir->ng2*sizeof(float));
-    memset(pbdir->adj_ux[0], 0, pbdir->ng1*pbdir->ng2*sizeof(float));
-    memset(pbdir->adj_vz[0], 0, pbdir->ng1*pbdir->ng2*sizeof(float));
-    memset(pbdir->adj_vx[0], 0, pbdir->ng1*pbdir->ng2*sizeof(float));
-    memset(pbdir->adj_az[0], 0, pbdir->ng1*pbdir->ng2*sizeof(float));
-    memset(pbdir->adj_ax[0], 0, pbdir->ng1*pbdir->ng2*sizeof(float));
+    memset(pbdir->adj_uz[0], 0, pbdir->ng12*sizeof(float));
+    memset(pbdir->adj_ux[0], 0, pbdir->ng12*sizeof(float));
+    memset(pbdir->adj_vz[0], 0, pbdir->ng12*sizeof(float));
+    memset(pbdir->adj_vx[0], 0, pbdir->ng12*sizeof(float));
+    memset(pbdir->adj_az[0], 0, pbdir->ng12*sizeof(float));
+    memset(pbdir->adj_ax[0], 0, pbdir->ng12*sizeof(float));
   }else{
     pbdir->fwd_uz = alloc2float(pbdir->ng1, pbdir->ng2);
     pbdir->fwd_ux = alloc2float(pbdir->ng1, pbdir->ng2);
@@ -29,12 +29,12 @@ void timestepping_init(pbdir_t *pbdir, int adj)
     pbdir->fwd_vx = alloc2float(pbdir->ng1, pbdir->ng2);
     pbdir->fwd_az = alloc2float(pbdir->ng1, pbdir->ng2);
     pbdir->fwd_ax = alloc2float(pbdir->ng1, pbdir->ng2);
-    memset(pbdir->fwd_uz[0], 0, pbdir->ng1*pbdir->ng2*sizeof(float));
-    memset(pbdir->fwd_ux[0], 0, pbdir->ng1*pbdir->ng2*sizeof(float));
-    memset(pbdir->fwd_vz[0], 0, pbdir->ng1*pbdir->ng2*sizeof(float));
-    memset(pbdir->fwd_vx[0], 0, pbdir->ng1*pbdir->ng2*sizeof(float));
-    memset(pbdir->fwd_az[0], 0, pbdir->ng1*pbdir->ng2*sizeof(float));
-    memset(pbdir->fwd_ax[0], 0, pbdir->ng1*pbdir->ng2*sizeof(float));
+    memset(pbdir->fwd_uz[0], 0, pbdir->ng12*sizeof(float));
+    memset(pbdir->fwd_ux[0], 0, pbdir->ng12*sizeof(float));
+    memset(pbdir->fwd_vz[0], 0, pbdir->ng12*sizeof(float));
+    memset(pbdir->fwd_vx[0], 0, pbdir->ng12*sizeof(float));
+    memset(pbdir->fwd_az[0], 0, pbdir->ng12*sizeof(float));
+    memset(pbdir->fwd_ax[0], 0, pbdir->ng12*sizeof(float));
   }
   
 }
@@ -77,7 +77,6 @@ void timestepping_prediction(pbdir_t *pbdir, int it, int adj)
     ux = pbdir->adj_ux;
     vz = pbdir->adj_vz;
     vx = pbdir->adj_vx;
-  
   }else{
     i1min = acqui->ie1min_fwd[it]*pbdir->N;
     i1max = MIN((acqui->ie1max_fwd[it]+1)*pbdir->N, pbdir->ng1-1);
@@ -87,7 +86,6 @@ void timestepping_prediction(pbdir_t *pbdir, int it, int adj)
     ux = pbdir->fwd_ux;
     vz = pbdir->fwd_vz;
     vx = pbdir->fwd_vx;
-  
   }
 
   //1. prediction

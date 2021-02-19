@@ -22,7 +22,7 @@ void fg_fwi_init(acqui_t *acqui_, pbdir_t *pbdir_, fwi_t *fwi_)
   //number of checkpoints,default = optimal value
   if(!getparint("dr", &pbdir->dr)) pbdir->dr = 8;//decimation ratio from CFL to Nyquist
   if(pbdir->nt%pbdir->dr != 0) err("nt must be a multiple of dr!");
-  
+
   pbdir->cpit = alloc1int(pbdir->nc);
   pbdir->valence = alloc2float(pbdir->ng1, pbdir->ng2);
   mesh_valence_init(pbdir);
@@ -44,7 +44,7 @@ void fg_fwi_init(acqui_t *acqui_, pbdir_t *pbdir_, fwi_t *fwi_)
   }
 
   read_data(pbdir);//read observed data
-  setup_data_weight();
+  setup_data_weight(acqui, pbdir);
 
 }
 
@@ -70,7 +70,7 @@ void fg_fwi_close()
 float fg_fwi(float *x, float *g)
 /*< misfit function and gradient evaluation of FWI >*/
 {
-  int adj, it,ic,itt,l,c,offset,i,steps;
+  int adj, it,ic,itt,l,c,offset,i,i1,i2,steps;
   float s1,s2, fcost, fcost_dat;
   float **grho,**gc11,**gc13,**gc33,**gc55,**gvp,**gvs;
   FILE *fp;
@@ -80,51 +80,50 @@ float fg_fwi(float *x, float *g)
 
   //switch from dimensionless to physical variables
   for(i = 0,offset = 0; i<fwi->npar; i++){
-    if(fwi->invpar[i] == 0) {
+    if(fwi->idxpar[i] == 0) {//parameter index=0, rho
       log_exp_scaling(2, pbdir->ng12, x+offset, &pbdir->rho[0][0]);
       offset += pbdir->ng12;
-    } else if(fwi->invpar[i] == 1) {
+    } else if(fwi->idxpar[i] == 1) {//parameter index=1, vp
       log_exp_scaling(2, pbdir->ng12, x+offset, &pbdir->vp[0][0]);
       offset += pbdir->ng12;
-    } else if(fwi->invpar[i] == 2) {
+    } else if(fwi->idxpar[i] == 2) {//parameter index=2, vs
       log_exp_scaling(2, pbdir->ng12, x+offset, &pbdir->vs[0][0]);
       offset += pbdir->ng12;
     }
   }
-  setup_rho_cij(pbdir);//setup parameters used in SEM modeling engine
     
-  grho = alloc2float(pbdir->ng1,pbdir->ng2);
-  gc11 = alloc2float(pbdir->ng1,pbdir->ng2);
-  gc13 = alloc2float(pbdir->ng1,pbdir->ng2);
-  gc33 = alloc2float(pbdir->ng1,pbdir->ng2);
-  gc55 = alloc2float(pbdir->ng1,pbdir->ng2);
-  gvp = alloc2float(pbdir->ng1,pbdir->ng2);
-  gvs = alloc2float(pbdir->ng1,pbdir->ng2);
-  memset(grho[0],0,pbdir->ng12*sizeof(float));
-  memset(gc11[0],0,pbdir->ng12*sizeof(float));
-  memset(gc13[0],0,pbdir->ng12*sizeof(float));
-  memset(gc33[0],0,pbdir->ng12*sizeof(float));
-  memset(gc55[0],0,pbdir->ng12*sizeof(float));
-  memset(gvp[0],0,pbdir->ng12*sizeof(float));
-  memset(gvs[0],0,pbdir->ng12*sizeof(float));
-
-  adj = 0;
-  timestepping_init(pbdir, adj);
-  computing_box_init(acqui, pbdir, adj);
-  adj = 1;
-  timestepping_init(pbdir, adj);
-  computing_box_init(acqui, pbdir, adj);
+  grho = alloc2float(pbdir->ng1, pbdir->ng2);
+  gc11 = alloc2float(pbdir->ng1, pbdir->ng2);
+  gc13 = alloc2float(pbdir->ng1, pbdir->ng2);
+  gc33 = alloc2float(pbdir->ng1, pbdir->ng2);
+  gc55 = alloc2float(pbdir->ng1, pbdir->ng2);
+  gvp = alloc2float(pbdir->ng1, pbdir->ng2);
+  gvs = alloc2float(pbdir->ng1, pbdir->ng2);
+  memset(grho[0], 0, pbdir->ng12*sizeof(float));
+  memset(gc11[0], 0, pbdir->ng12*sizeof(float));
+  memset(gc13[0], 0, pbdir->ng12*sizeof(float));
+  memset(gc33[0], 0, pbdir->ng12*sizeof(float));
+  memset(gc55[0], 0, pbdir->ng12*sizeof(float));
+  memset(gvp[0], 0, pbdir->ng12*sizeof(float));
+  memset(gvs[0], 0, pbdir->ng12*sizeof(float));
 
   setup_rho_cij(pbdir);
   examine_dt_dx(pbdir);
   mass_matrix_init(pbdir);
   mass_matrix_abc(pbdir);
   mass_matrix_inverse(pbdir);
+  adj = 1;
+  timestepping_init(pbdir, adj);
+  computing_box_init(acqui, pbdir, adj);
+  adj = 0;
+  timestepping_init(pbdir, adj);
+  computing_box_init(acqui, pbdir, adj);
 
   //Part I: Forward simulation
   checkpoint_init(pbdir);
   cp_binomial_redistribute(pbdir->cpit, pbdir->nt/pbdir->dr, pbdir->nc);
-  adj = 0; steps = 0; ic = 0;
+  //for(it=0; it<pbdir->nc; it++) printf("%d\n", pbdir->cpit[it]*pbdir->dr);
+  steps = 0; ic = 0;
   for(it = 0; it<pbdir->nt; it++){
     if(iproc == 0 && it%50 == 0) printf("it-----%d\n", it);
 
@@ -134,6 +133,20 @@ float fg_fwi(float *x, float *g)
     apply_abc(pbdir, adj);
     timestepping_correction(pbdir, it, adj);
 
+    /*
+    if(iproc == 0 && it == 500){
+      mesh_proj(pbdir, 0, pbdir->fdrho, pbdir->fwd_uz);
+      fp = fopen("uz_new.bin","wb");
+      fwrite(pbdir->fdrho[0], pbdir->n12*sizeof(float),1,fp);
+      fclose(fp);
+      mesh_proj(pbdir, 0, pbdir->fdrho, pbdir->fwd_ux);
+      fp = fopen("ux_new.bin","wb");
+      fwrite(pbdir->fdrho[0], pbdir->n12*sizeof(float),1,fp);
+      fclose(fp);
+      fflush(stdout);
+      //save_wavefield("uzux.txt",wfwd->uz,wfwd->ux,coord,xi,ng1,ng2,ne1,ne2,N);
+    }
+    */
     extract_wavefield(pbdir, it);
     if(it == pbdir->cpit[ic]*pbdir->dr) {//it is a checkpoint, store wavefield
       //printf("cp[%d] = %d\n",ic,it);
@@ -165,7 +178,7 @@ float fg_fwi(float *x, float *g)
       ic = pbdir->nc-1;
       while(ic >= 0 && it<pbdir->cpit[ic]*pbdir->dr) ic--;//then it >= cpit[ic]*dr
 
-      checkpoint_transfer(pbdir, 1,ic);//c2w = true
+      checkpoint_transfer(pbdir, 1, ic);//c2w = true
       if(it>pbdir->cpit[ic]*pbdir->dr){//step it is not checkpoint
   	//redistribute idle checkpoint between cpit[ic] and it
   	l = it/pbdir->dr-pbdir->cpit[ic]+1;
@@ -219,21 +232,38 @@ float fg_fwi(float *x, float *g)
   memcpy(gvp[0], gc33[0], pbdir->ng12*sizeof(float));
   MPI_Allreduce(gvs[0], gc55[0], pbdir->ng12, MPI_FLOAT, MPI_SUM, MPI_COMM_WORLD);
   memcpy(gvs[0], gc55[0], pbdir->ng12*sizeof(float));
-  MPI_Barrier(MPI_COMM_WORLD);
+  ierr = MPI_Barrier(MPI_COMM_WORLD);
 
-  //++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+  if(iproc==0){
+    fp = fopen("grho.bin","wb");
+    fwrite(grho[0],pbdir->ng12*sizeof(float),1,fp);
+    fclose(fp);
+    fp = fopen("gvp.bin","wb");
+    fwrite(gvp[0],pbdir->ng12*sizeof(float),1,fp);
+    fclose(fp);
+    fp = fopen("gvs.bin","wb");
+    fwrite(gvs[0],pbdir->ng12*sizeof(float),1,fp);
+    fclose(fp);
+  }
+
+
   //scale to dimensionless parameters
-  //parameter_scaling(false, x, n);
-
+  for(i2=0; i2<pbdir->ng2; i2++){
+    for(i1=0; i1<pbdir->ng1; i1++){
+      grho[i2][i1] *= pbdir->rho[i2][i1];
+      gvp[i2][i1] *= pbdir->vp[i2][i1];
+      gvs[i2][i1] *= pbdir->vs[i2][i1];
+    }
+  }
   //copy the estimated gradient into gradient vector for optimization
   for(i = 0,offset = 0; i<fwi->npar; i++){
-    if(fwi->invpar[i] == 0) {
+    if(fwi->idxpar[i] == 0) {
       memcpy(g+offset, grho[0], pbdir->ng12*sizeof(float));
       offset += pbdir->ng12;
-    } else if(fwi->invpar[i] == 1) {
+    } else if(fwi->idxpar[i] == 1) {
       memcpy(g+offset, gvp[0], pbdir->ng12*sizeof(float));
       offset += pbdir->ng12;
-    } else if(fwi->invpar[i] == 2) {
+    } else if(fwi->idxpar[i] == 2) {
       memcpy(g+offset, gvs[0], pbdir->ng12*sizeof(float));
       offset += pbdir->ng12;
     }
@@ -256,16 +286,6 @@ float fg_fwi(float *x, float *g)
   if(iproc == 0){
     printf("obj = %e \n", fcost);
     printf("-----------------------------------------------------\n");
-
-    fp = fopen("grho.bin","wb");
-    fwrite(grho[0],pbdir->ng12*sizeof(float),1,fp);
-    fclose(fp);
-    fp = fopen("gvp.bin","wb");
-    fwrite(gvp[0],pbdir->ng12*sizeof(float),1,fp);
-    fclose(fp);
-    fp = fopen("gvs.bin","wb");
-    fwrite(gvs[0],pbdir->ng12*sizeof(float),1,fp);
-    fclose(fp);
   }
 
   free2float(grho);

@@ -9,7 +9,6 @@
 #include "sem2d.h"
 #include "mpi_info.h"
 
-
 void do_fwi(pbdir_t *pbdir, acqui_t *acqui)
 /*< perform FWI using l-BFGS optimization >*/
 {
@@ -31,17 +30,17 @@ void do_fwi(pbdir_t *pbdir, acqui_t *acqui)
   if(!getparint("bound", &opt->bound)) opt->bound = 0;//use bounds or not
   opt->verb =(iproc==0)? 1:0;//output message only on process 0
   
-  if(!(fwi->npar = countparval("invpar")))
-    err("must give inversion parameter index invpar =  vector");
-  fwi->invpar = alloc1int(fwi->npar);
-  getparint("invpar",fwi->invpar);
+  if(!(fwi->npar = countparval("idxpar")))
+    err("must give inversion parameter index idxpar =  vector");
+  fwi->idxpar = alloc1int(fwi->npar);
+  getparint("idxpar",fwi->idxpar);
   if(opt->bound != 0) {
     if(!(j = countparval("minpar"))) 
       err("must give lower bound of parameters minpar =  vector");
-    if(j != fwi->npar) err("must have length[invpar] = length[minpar]");
+    if(j != fwi->npar) err("must have length[idxpar] = length[minpar]");
     if(!(j = countparval("maxpar"))) 
       err("must give upper bound of parameters maxpar =  vector");
-    if(j != fwi->npar) err("must have length[invpar] = length[maxpar]");
+    if(j != fwi->npar) err("must have length[idxpar] = length[maxpar]");
     fwi->minpar = alloc1float(fwi->npar);
     fwi->maxpar = alloc1float(fwi->npar);
     getparfloat("minpar",fwi->minpar);
@@ -66,19 +65,19 @@ void do_fwi(pbdir_t *pbdir, acqui_t *acqui)
     }
   }
 
-  fg_fwi_init(acqui, pbdir, fwi);
   if(pbdir->mode == 3) {//invert for source wavelet
     invert_source(acqui, pbdir);
   }else if(pbdir->mode == 1||pbdir->mode == 4) {//FWI or simply output FWI gradient
+    fg_fwi_init(acqui, pbdir, fwi);
     //copy vs into x to avoid empty x to overwrite rho, vp and vs
     for(i = 0, offset=0; i<fwi->npar; i++){
-      if(fwi->invpar[i] == 0) {
+      if(fwi->idxpar[i] == 0) {//parameter index=0, rho
 	log_exp_scaling(1, pbdir->ng12, &pbdir->rho[0][0], opt->x+offset);
 	offset += pbdir->ng12;
-      } else if(fwi->invpar[i] == 1) {		    
+      } else if(fwi->idxpar[i] == 1) {//parameter index=1, vp
 	log_exp_scaling(1, pbdir->ng12, &pbdir->vp[0][0], opt->x+offset);
 	offset += pbdir->ng12;
-      } else if(fwi->invpar[i] == 2) {		    
+      } else if(fwi->idxpar[i] == 2) {//parameter index=2, vs
 	log_exp_scaling(1, pbdir->ng12, &pbdir->vs[0][0], opt->x+offset);
 	offset += pbdir->ng12;
       }
@@ -180,7 +179,7 @@ void do_fwi(pbdir_t *pbdir, acqui_t *acqui)
   }
 
   fg_fwi_close();
-  free1int(fwi->invpar);
+  free1int(fwi->idxpar);
   free1float(fwi->maxpar);
   free1float(fwi->minpar);
 

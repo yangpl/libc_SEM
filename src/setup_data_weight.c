@@ -8,7 +8,7 @@
 #include "sem2d.h"
 #include "mpi_info.h"
 
-void setup_data_weight(pbdir_t *pbdir)
+void setup_data_weight(acqui_t *acqui, pbdir_t *pbdir)
 /*< set up data weighting used in RTM and FWI >*/
 {
   static float PI = 3.14159265;

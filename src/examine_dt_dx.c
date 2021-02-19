@@ -44,6 +44,6 @@ void examine_dt_dx(pbdir_t *pbdir)
   }
 
   if(cfl >= pbdir->cflmax) err("CFL condition not satisfied!");
-  if(val <5) err("N*lambda_min/h >= 5 not satisfied!");
+  //if(val <5) err("N*lambda_min/h >= 5 not satisfied!");
 
 }

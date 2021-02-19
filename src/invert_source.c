@@ -24,19 +24,25 @@ void invert_source(acqui_t *acqui, pbdir_t *pbdir)
   if(!getparint("isrcpershot", &pbdir->isrcpershot)) pbdir->isrcpershot = 0;
   // = 1,estimate one source per shot;  = 0, estimate one source for all shots
 
+  if(pbdir->idat_vz == 1) {
+    pbdir->dobs_vz = alloc2float(pbdir->nt, acqui->nrec);
+    pbdir->dcal_vz = alloc2float(pbdir->nt, acqui->nrec);
+    memset(pbdir->dobs_vz[0],0,pbdir->nt*acqui->nrec*sizeof(float));
+    memset(pbdir->dcal_vz[0],0,pbdir->nt*acqui->nrec*sizeof(float));
+  }
+  if(pbdir->idat_vx == 1) {
+    pbdir->dobs_vx = alloc2float(pbdir->nt, acqui->nrec);
+    pbdir->dcal_vx = alloc2float(pbdir->nt, acqui->nrec);
+    memset(pbdir->dobs_vx[0],0,pbdir->nt*acqui->nrec*sizeof(float));
+    memset(pbdir->dcal_vx[0],0,pbdir->nt*acqui->nrec*sizeof(float));
+  }
+  read_data(pbdir);//read observed data
+
   //-----------------------------------------------------------------------
   //1. simulate synthetic data (the Green's function) using Dirac delta source
   //-----------------------------------------------------------------------
   memset(pbdir->wlt, 0, pbdir->nt*sizeof(float)); pbdir->wlt[0] = 1;
   adj = 0;    
-  if(pbdir->idat_vz == 1) {
-    pbdir->dcal_vz = alloc2float(pbdir->nt, acqui->nrec);
-    memset(pbdir->dcal_vz[0], 0, pbdir->nt*acqui->nrec*sizeof(float));
-  }
-  if(pbdir->idat_vx == 1) {
-    pbdir->dcal_vx = alloc2float(pbdir->nt, acqui->nrec);
-    memset(pbdir->dcal_vx[0], 0, pbdir->nt*acqui->nrec*sizeof(float));
-  }
   timestepping_init(pbdir, adj);
   setup_rho_cij(pbdir);
   examine_dt_dx(pbdir);
@@ -57,8 +63,6 @@ void invert_source(acqui_t *acqui, pbdir_t *pbdir)
   }
   computing_box_close(acqui, adj);
   timestepping_close(pbdir, adj);
-  if(pbdir->idat_vz == 1) free2float(pbdir->dcal_vz);
-  if(pbdir->idat_vx == 1) free2float(pbdir->dcal_vx);
 
   //----------------------------------------------------------------------
   //2. Source estimated by Green's function in frequency domain
@@ -183,5 +187,14 @@ void invert_source(acqui_t *acqui, pbdir_t *pbdir)
   free1float(den);
   free1complex(ddcal);
   free1complex(ddobs);
+
+  if(pbdir->idat_vz == 1){
+    free2float(pbdir->dobs_vz);
+    free2float(pbdir->dcal_vz);
+  }
+  if(pbdir->idat_vx == 1) {
+    free2float(pbdir->dobs_vx);
+    free2float(pbdir->dcal_vx);
+  }
 
 }

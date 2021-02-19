@@ -26,9 +26,7 @@ void build_gradient_rho(acqui_t *acqui, pbdir_t *pbdir, float **grho, int it)
   }
 }
 
-void build_gradient_cij(acqui_t *acqui, pbdir_t *pbdir,
-			float **gc11,float **gc13,float **gc33,float **gc55,
-			int it)
+void build_gradient_cij(acqui_t *acqui, pbdir_t *pbdir, float **gc11,float **gc13,float **gc33,float **gc55, int it)
 /*< build gradient w.r.t. cij with temporal sampling dr*dt >*/
 {
   int ie1,ie2,igll1,igll2,i1,i2,k1,k2,k;

@@ -24,7 +24,7 @@ void do_modeling(pbdir_t *pbdir, acqui_t *acqui)
   double time_now, time_forward, time_extract;
   FILE *fp;
 
-  adj = 0;    
+
   if(pbdir->idat_vz == 1) {
     pbdir->dcal_vz = alloc2float(pbdir->nt, acqui->nrec);
     memset(pbdir->dcal_vz[0], 0, pbdir->nt*acqui->nrec*sizeof(float));
@@ -33,6 +33,7 @@ void do_modeling(pbdir_t *pbdir, acqui_t *acqui)
     pbdir->dcal_vx = alloc2float(pbdir->nt, acqui->nrec);
     memset(pbdir->dcal_vx[0], 0, pbdir->nt*acqui->nrec*sizeof(float));
   }
+  adj = 0;
   timestepping_init(pbdir, adj);
   setup_rho_cij(pbdir);
   examine_dt_dx(pbdir);
