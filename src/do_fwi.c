@@ -16,7 +16,6 @@ void do_fwi(pbdir_t *pbdir, acqui_t *acqui)
   int iter,offset,i,j;
   float fcost;
   lbfgs_optim *opt; //pointer for lbfgs_optim parameters
-  fwi_t *fwi;
   FILE *fp = NULL;
 
   fwi = (fwi_t *) malloc(sizeof(fwi_t));
@@ -61,8 +60,8 @@ void do_fwi(pbdir_t *pbdir, acqui_t *acqui)
     for(i = 0; i<fwi->npar; i++){
       offset = i*pbdir->ng12;
       for(j = 0; j<pbdir->ng12; j++){
-	opt->xmin[j+offset] = fwi->minpar[i];
-	opt->xmax[j+offset] = fwi->maxpar[i];
+	opt->xmin[j+offset] = logf(fwi->minpar[i]);
+	opt->xmax[j+offset] = logf(fwi->maxpar[i]);
       }
     }
   }
@@ -71,28 +70,21 @@ void do_fwi(pbdir_t *pbdir, acqui_t *acqui)
   if(pbdir->mode == 3) {//invert for source wavelet
     invert_source(acqui, pbdir);
   }else if(pbdir->mode == 1||pbdir->mode == 4) {//FWI or simply output FWI gradient
-    setup_rho_cij(pbdir);//setup parameters used in SEM modeling engine
     //copy vs into x to avoid empty x to overwrite rho, vp and vs
-    offset = 0;
-    for(i = 0; i<fwi->npar; i++){
+    for(i = 0, offset=0; i<fwi->npar; i++){
       if(fwi->invpar[i] == 0) {
-	memcpy(opt->x+offset, pbdir->rho[0], pbdir->ng12*sizeof(float));
+	log_exp_scaling(1, pbdir->ng12, &pbdir->rho[0][0], opt->x+offset);
 	offset += pbdir->ng12;
       } else if(fwi->invpar[i] == 1) {		    
-	memcpy(opt->x+offset, pbdir->vp[0], pbdir->ng12*sizeof(float));
+	log_exp_scaling(1, pbdir->ng12, &pbdir->vp[0][0], opt->x+offset);
 	offset += pbdir->ng12;
       } else if(fwi->invpar[i] == 2) {		    
-	memcpy(opt->x+offset, pbdir->vs[0], pbdir->ng12*sizeof(float));
+	log_exp_scaling(1, pbdir->ng12, &pbdir->vs[0][0], opt->x+offset);
 	offset += pbdir->ng12;
       }
     }
-    if(iproc==0){
-      fp = fopen("param_init","wb");
-      fwrite(opt->x, fwi->n*sizeof(float),1,fp);
-      fclose(fp);
-    }
-    //parameter_scaling(true, x, n);
     fcost = fg_fwi(opt->x, opt->g);
+    if(opt->preco) precondition(opt->g);
   }
 
   if(pbdir->mode == 1){//FWI
@@ -138,9 +130,7 @@ void do_fwi(pbdir_t *pbdir, acqui_t *acqui)
 	//---------------------------------------------------
 	//1st loop of two-loop recursion
 	opt->loop1 = lbfgs_descent1(fwi->n, opt->g, opt->q, opt->rho, opt->alp, opt->sk, opt->yk, opt);
-	if(opt->preco) {//precondition
-
-	}
+	if(opt->preco) precondition(opt->q);
 	//2nd loop of two-loop recursion if 1st loop was done
 	if(opt->loop1) lbfgs_descent2(fwi->n, opt->g, opt->q, opt->rho, opt->alp, opt->sk, opt->yk, opt);
 	flipsign(fwi->n, opt->q, opt->d); //descent direction d = -q where q = H^{-1}g

@@ -22,13 +22,10 @@ void fg_fwi_init(acqui_t *acqui_, pbdir_t *pbdir_, fwi_t *fwi_)
   //number of checkpoints,default = optimal value
   if(!getparint("dr", &pbdir->dr)) pbdir->dr = 8;//decimation ratio from CFL to Nyquist
   if(pbdir->nt%pbdir->dr != 0) err("nt must be a multiple of dr!");
-
-  
   
   pbdir->cpit = alloc1int(pbdir->nc);
   pbdir->valence = alloc2float(pbdir->ng1, pbdir->ng2);
   mesh_valence_init(pbdir);
-  printf("ok\n");
   if(pbdir->idat_vz == 1) {
     pbdir->dobs_vz = alloc2float(pbdir->nt, acqui->nrec);
     pbdir->dcal_vz = alloc2float(pbdir->nt, acqui->nrec);
@@ -45,13 +42,10 @@ void fg_fwi_init(acqui_t *acqui_, pbdir_t *pbdir_, fwi_t *fwi_)
     memset(pbdir->dcal_vx[0],0,pbdir->nt*acqui->nrec*sizeof(float));
     memset(pbdir->dres_vx[0],0,pbdir->nt*acqui->nrec*sizeof(float));
   }
-  printf("ok\n");
 
   read_data(pbdir);//read observed data
-  printf("ok\n");
   setup_data_weight();
 
-  printf("ok\n");
 }
 
 void fg_fwi_close()
@@ -85,20 +79,20 @@ float fg_fwi(float *x, float *g)
   static int alphainit = false;//alpha initialized or not 
 
   //switch from dimensionless to physical variables
-  //parameter_scaling(false, x, n);
   for(i = 0,offset = 0; i<fwi->npar; i++){
     if(fwi->invpar[i] == 0) {
-      memcpy(pbdir->rho[0], x+offset, pbdir->ng12*sizeof(float));
+      log_exp_scaling(2, pbdir->ng12, x+offset, &pbdir->rho[0][0]);
       offset += pbdir->ng12;
     } else if(fwi->invpar[i] == 1) {
-      memcpy(pbdir->vp[0], x+offset, pbdir->ng12*sizeof(float));
+      log_exp_scaling(2, pbdir->ng12, x+offset, &pbdir->vp[0][0]);
       offset += pbdir->ng12;
     } else if(fwi->invpar[i] == 2) {
-      memcpy(pbdir->vs[0], x+offset, pbdir->ng12*sizeof(float));
+      log_exp_scaling(2, pbdir->ng12, x+offset, &pbdir->vs[0][0]);
       offset += pbdir->ng12;
     }
   }
-
+  setup_rho_cij(pbdir);//setup parameters used in SEM modeling engine
+    
   grho = alloc2float(pbdir->ng1,pbdir->ng2);
   gc11 = alloc2float(pbdir->ng1,pbdir->ng2);
   gc13 = alloc2float(pbdir->ng1,pbdir->ng2);
@@ -283,4 +277,71 @@ float fg_fwi(float *x, float *g)
   free2float(gvs);
 
   return fcost;
+}
+
+
+void precondition(float *x)
+/*< precondition vector x of size n >*/
+{
+  int i1, i2, j, ipar;
+  int ie2,igll2,ie1,igll1;
+  float z0,z1,z2,z3,z,wz,wx;
+  float s1, s2, scaling;
+
+  for(s1=0.0,j=0; j<fwi->n; ++j) s1 += x[j]*x[j];
+  s1 = sqrt(s1);/* norm of vector x */
+  
+  j = 0;
+  for(ipar=0; ipar<fwi->npar; ++ipar){
+    for(i2=0; i2<pbdir->ng2; i2++){
+      ie2 = i2/pbdir->N;
+      igll2 = i2%pbdir->N;
+      if(i2 == pbdir->ng2-1){ ie2 = pbdir->ne2-1; igll2 = pbdir->N; }
+      wx = 0.5*(pbdir->xi[igll2]+1.);
+
+      for(i1=0; i1<pbdir->ng1; i1++){
+	ie1 = i1/pbdir->N;
+	igll1 = i1%pbdir->N;
+	if(i1 == pbdir->ng1-1){ ie1 = pbdir->ne1-1; igll1 = pbdir->N; }
+	wz = 0.5*(pbdir->xi[igll1]+1.);
+
+	z0 = pbdir->coord[ie2][ie1][0][0]; 
+	z1 = pbdir->coord[ie2][ie1][1][0]; 
+	z2 = pbdir->coord[ie2][ie1][2][0]; 
+	z3 = pbdir->coord[ie2][ie1][3][0]; 
+	/* x0 = pbdir->coord[ie2][ie1][0][1];  */
+	/* x1 = pbdir->coord[ie2][ie1][1][1];  */
+	/* x2 = pbdir->coord[ie2][ie1][2][1];  */
+	/* x3 = pbdir->coord[ie2][ie1][3][1];  */
+
+	z = z0*(1.-wz)*(1.-wx)+z1*wz*(1.-wx)+z2*wz*wx+z3*(1.-wz)*wx;
+	//x = x0*(1.-wz)*(1.-wx)+x1*wz*(1.-wx)+x2*wz*wx+x3*(1.-wz)*wx;
+
+	x[j++] *= z;
+      }
+    }
+  }/* end for ipar */
+
+  /* final norm of the vector */
+  for(s2=0.0,j=0; j<fwi->n; ++j) s2 += x[j]*x[j];
+  s2 = sqrt(s2);/* norm of vector x */
+
+  scaling = s1/s2;
+  for(j=0; j<fwi->n; ++j) x[j] *= scaling;
+
+  /* only print out when checking gradient and its precondition */
+  if(iproc==0 && pbdir->mode!=1){
+    FILE *fp=fopen("gradient_rho_preco","wb");
+    fwrite(x, pbdir->ng12*sizeof(float), 1, fp);
+    fclose(fp);
+
+    fp=fopen("gradient_vp_preco","wb");
+    fwrite(x+pbdir->ng12, pbdir->ng12*sizeof(float), 1, fp);
+    fclose(fp);
+
+    fp=fopen("gradient_vs_preco","wb");
+    fwrite(x+2*pbdir->ng12, pbdir->ng12*sizeof(float), 1, fp);
+    fclose(fp);
+
+  }
 }
