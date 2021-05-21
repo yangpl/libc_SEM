@@ -207,10 +207,11 @@ void line_search(int n, //dimension of x
 		 lbfgs_optim *opt) //pointer of l-BFGS optimization parameters
 /*< bisection line search based on Wolfe condition >*/
 {
-  int i, j;
+  int j;
   float m1, m2, m3, fcost, fxx, alpha1 = 0., alpha2 = 0.;
   float *xk;
 
+  opt->alpha = 1;
   xk = alloc1float(n);  // allocate memory for store current x
   memcpy(xk, x, n*sizeof(float)); // store x at k-th iteration
   //m3 = the slope of the function of alpha along search d
