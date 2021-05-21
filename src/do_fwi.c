@@ -26,7 +26,6 @@ void do_fwi(pbdir_t *pbdir, acqui_t *acqui)
   if(!getparint("npair", &opt->npair)) opt->npair = 5; //l-BFGS memory length
   if(!getparfloat("m1", &opt->m1)) opt->m1 = 1e-4; //Nocedal value for Wolfe condition
   if(!getparfloat("m2", &opt->m2)) opt->m2 = 0.9;  //Nocedal value for Wolfe condition
-  if(!getparfloat("alpha", &opt->alpha)) opt->alpha = 1.;//initial step length
   if(!getparint("bound", &opt->bound)) opt->bound = 0;//use bounds or not
   opt->verb =(iproc==0)? 1:0;//output message only on process 0
   
