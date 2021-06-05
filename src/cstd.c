@@ -666,7 +666,7 @@ void free3double(double ***p)
 /* allocate a 1-d array of complexs */
 float _Complex *alloc1complexf(size_t n1)
 {
-    return (float complex*)alloc1(n1,sizeof(float _Complex));
+    return (float _Complex*)alloc1(n1,sizeof(float _Complex));
 }
 
 /* re-allocate a 1-d array of complexs */
