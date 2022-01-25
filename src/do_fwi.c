@@ -14,18 +14,18 @@ void do_fwi(pbdir_t *pbdir, acqui_t *acqui)
 {
   int iter,offset,i,j;
   float fcost;
-  lbfgs_optim *opt; //pointer for lbfgs_optim parameters
+  lbfgs_t *opt; //pointer for lbfgs_t parameters
   FILE *fp = NULL;
 
   fwi = (fwi_t *) malloc(sizeof(fwi_t));
-  opt = (lbfgs_optim *) malloc(sizeof(lbfgs_optim));
+  opt = (lbfgs_t *) malloc(sizeof(lbfgs_t));
 
   if(!getparint("niter", &opt->niter)) opt->niter = 50;//maximum number of iterations
   if(!getparint("nls", &opt->nls)) opt->nls = 20;//maximum number of line searches
   if(!getparfloat("tol", &opt->tol)) opt->tol = 1e-8;//convergence tolerance 
   if(!getparint("npair", &opt->npair)) opt->npair = 5; //l-BFGS memory length
-  if(!getparfloat("m1", &opt->m1)) opt->m1 = 1e-4; //Nocedal value for Wolfe condition
-  if(!getparfloat("m2", &opt->m2)) opt->m2 = 0.9;  //Nocedal value for Wolfe condition
+  if(!getparfloat("c1", &opt->c1)) opt->c1 = 1e-4; //Nocedal value for Wolfe condition
+  if(!getparfloat("c2", &opt->c2)) opt->c2 = 0.9;  //Nocedal value for Wolfe condition
   if(!getparint("bound", &opt->bound)) opt->bound = 0;//use bounds or not
   opt->verb =(iproc==0)? 1:0;//output message only on process 0
   
@@ -144,7 +144,7 @@ void do_fwi(pbdir_t *pbdir, acqui_t *acqui)
       lbfgs_save(fwi->n, opt->x, opt->g, opt->sk, opt->yk, opt);
       line_search(fwi->n, opt->x, opt->g, opt->d, fg_fwi, opt);
 
-      if(opt->flag == 2){
+      if(opt->ls_fail){
 	if(opt->verb) {
 	  fp = fopen("iterate.txt","a");
 	  fprintf(fp,"==> Line search failed!\n");
