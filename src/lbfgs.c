@@ -247,7 +247,7 @@ void line_search(int n, //dimension of x
       if(opt->verb) printf("Wolfe condition 2 fails: stepsize is too small!\n");
       alpha1 = opt->alpha;
       if(alpha2<infinity) opt->alpha = 0.5*(alpha1 + alpha2);//shrink the search interval
-      else                opt->alpha *= 10.; //extend the search interval if alpha2==0
+      else                opt->alpha *= 5.; //extend the search interval if alpha2==0
     }else{//conditions satisfied, terminate line search
       break;
     }
@@ -258,9 +258,9 @@ void line_search(int n, //dimension of x
     }
   }
 
-  if(fcost < opt->fk) {
+  if(fcost <= opt->fk) {
     opt->ls_fail = 0;
-    opt->fk = fcost;//fcost was decreased, accept it
+    opt->fk = fcost;//fcost was not increased with this stepsize, accept it
   }else{
     opt->ls_fail = 1; //line search fails, exit
   }
