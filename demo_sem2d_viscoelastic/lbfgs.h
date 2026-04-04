@@ -24,7 +24,7 @@ typedef struct lbfgs_optim {
     int verb; //verbose information to print or not
     int preco;//precondition or not
     bool loop1;//flag to check 1st loop in two-loop recursion is done or not
-    int flag; //0=line search fails; 1=misfit decreases, accept it; 2=converged
+    int flag; //0=line search succeeds; 1=misfit decreases without Wolfe acceptance; 2=line search fails
 } lbfgs_optim;
 
 typedef void (*lbfgs_fg)(float*,float*,float*); 
@@ -70,5 +70,4 @@ void line_search(int n, //dimension of x
 
 void print_info(FILE *fp, int iter, lbfgs_optim *opt);
 /*< print out iteration information >*/
-
 

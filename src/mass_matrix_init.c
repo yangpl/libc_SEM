@@ -6,7 +6,7 @@
 #include "cstd.h"
 #include "sem2d.h"
 
-void mass_matrix_init(pbdir_t *pbdir)
+void mass_matrix_init(sim_t *sim)
 /*< initialize mass matrix for SEM >*/
 {
   int ie1,ie2,igll1,igll2,i1,i2;
@@ -15,8 +15,8 @@ void mass_matrix_init(pbdir_t *pbdir)
   float dxi_dz,dxi_dx,deta_dz,deta_dx;
 
   // fill the matrices, global assembly done here due to possible repeated indices
-  for(ie2 = 0; ie2<pbdir->ne2; ie2++){
-    for(ie1 = 0; ie1<pbdir->ne1; ie1++){
+  for(ie2 = 0; ie2<sim->ne2; ie2++){
+    for(ie1 = 0; ie1<sim->ne1; ie1++){
       /* the numbering for element (ie1,ie2) is counterclockwise!
 	 0---------3---x
 	 |         |
@@ -27,21 +27,21 @@ void mass_matrix_init(pbdir_t *pbdir)
 	 z
 	 coordinates specified by (z0,x0), (z1,x1), (z2,x2), (z3,x3)
       */
-      z0 = pbdir->coord[ie2][ie1][0][0]; 
-      x0 = pbdir->coord[ie2][ie1][0][1]; 
-      z1 = pbdir->coord[ie2][ie1][1][0]; 
-      x1 = pbdir->coord[ie2][ie1][1][1]; 
-      z2 = pbdir->coord[ie2][ie1][2][0]; 
-      x2 = pbdir->coord[ie2][ie1][2][1]; 
-      z3 = pbdir->coord[ie2][ie1][3][0]; 
-      x3 = pbdir->coord[ie2][ie1][3][1]; 
-      for(igll2 = 0; igll2 <= pbdir->N; igll2++){
-	eta_ = pbdir->xi[igll2];
-	i2 = pbdir->map2[ie2][igll2];
+      z0 = sim->coord[ie2][ie1][0][0]; 
+      x0 = sim->coord[ie2][ie1][0][1]; 
+      z1 = sim->coord[ie2][ie1][1][0]; 
+      x1 = sim->coord[ie2][ie1][1][1]; 
+      z2 = sim->coord[ie2][ie1][2][0]; 
+      x2 = sim->coord[ie2][ie1][2][1]; 
+      z3 = sim->coord[ie2][ie1][3][0]; 
+      x3 = sim->coord[ie2][ie1][3][1]; 
+      for(igll2 = 0; igll2 <= sim->N; igll2++){
+	eta_ = sim->xi[igll2];
+	i2 = sim->map2[ie2][igll2];
 	//i2 = ie2*N+igll2;
-	for(igll1 = 0; igll1 <= pbdir->N; igll1++){
-	  xi_ = pbdir->xi[igll1];
-	  i1 = pbdir->map1[ie1][igll1];
+	for(igll1 = 0; igll1 <= sim->N; igll1++){
+	  xi_ = sim->xi[igll1];
+	  i1 = sim->map1[ie1][igll1];
 	  //i1 = ie1*N+igll1;
 	  /*
 	    z = 0.25 * (   z0 * (1.-xi_)*(1.-eta_) + z1 * (1.+xi_)*(1.-eta_)
@@ -67,15 +67,15 @@ void mass_matrix_init(pbdir_t *pbdir)
 	  deta_dx = dz_dxi/jac2d;
 
 	  //store it in arrays
-	  pbdir->Je[ie2][ie1][igll2][igll1] = jac2d;
-	  pbdir->xi_z[ie2][ie1][igll2][igll1] = dxi_dz;
-	  pbdir->xi_x[ie2][ie1][igll2][igll1] = dxi_dx;
-	  pbdir->eta_z[ie2][ie1][igll2][igll1] = deta_dz;
-	  pbdir->eta_x[ie2][ie1][igll2][igll1] = deta_dx;
+	  sim->Je[ie2][ie1][igll2][igll1] = jac2d;
+	  sim->xi_z[ie2][ie1][igll2][igll1] = dxi_dz;
+	  sim->xi_x[ie2][ie1][igll2][igll1] = dxi_dx;
+	  sim->eta_z[ie2][ie1][igll2][igll1] = deta_dz;
+	  sim->eta_x[ie2][ie1][igll2][igll1] = deta_dx;
 
 	  //2. precompute mass matrix and the source term with global index (i1,i2)
-	  pbdir->Mz[i2][i1] += pbdir->wi[igll1]*pbdir->wi[igll2]*jac2d*pbdir->rho[i2][i1];
-	  pbdir->Mx[i2][i1] = pbdir->Mz[i2][i1];//Mz = Mx right now
+	  sim->Mz[i2][i1] += sim->wi[igll1]*sim->wi[igll2]*jac2d*sim->rho[i2][i1];
+	  sim->Mx[i2][i1] = sim->Mz[i2][i1];//Mz = Mx right now
 	  //Fg[i2][i1] += wi[igll1]*wi[igll2]*jac2d;
 	}
       }
@@ -83,16 +83,16 @@ void mass_matrix_init(pbdir_t *pbdir)
   }
 }
 
-void mass_matrix_inverse(pbdir_t *pbdir)
+void mass_matrix_inverse(sim_t *sim)
 /*< invert mass matrix >*/
 {
   int i1,i2;
 
   //now precompute inverse mass matrix
-  for(i2 = 0; i2<pbdir->ng2; i2++){
-    for(i1 = 0; i1<pbdir->ng1; i1++){
-      pbdir->Mz[i2][i1] = 1./pbdir->Mz[i2][i1];
-      pbdir->Mx[i2][i1] = 1./pbdir->Mx[i2][i1];
+  for(i2 = 0; i2<sim->ng2; i2++){
+    for(i1 = 0; i1<sim->ng1; i1++){
+      sim->Mz[i2][i1] = 1./sim->Mz[i2][i1];
+      sim->Mx[i2][i1] = 1./sim->Mx[i2][i1];
     }
   }
 }
@@ -102,120 +102,120 @@ void mass_matrix_inverse(pbdir_t *pbdir)
    The mass matrix needs to be modified at the boundary for the
    implicit treatment of the term C*v.
 */
-void mass_matrix_abc(pbdir_t *pbdir)
+void mass_matrix_abc(sim_t *sim)
 /*< modify mass matrix at ABC zone, mass matrice in x- and z- 
   are different due to absorbing boundary condition >*/
 {
   int ie1, ie2, igll1, igll2, i1, i2;
   float jac1d,tz,tx,tmpvz,tmpvx,tmp,dz_deta,dx_deta,dz_dxi,dx_dxi,nz,nx;
 
-  if(!pbdir->freesurf){//top
+  if(!sim->freesurf){//top
     ie1 = 0;
-    for(ie2 = 0; ie2<pbdir->ne2; ie2++){
+    for(ie2 = 0; ie2<sim->ne2; ie2++){
       igll1 = 0;
-      i1 = pbdir->map1[ie1][igll1];
+      i1 = sim->map1[ie1][igll1];
       //i1 = ie1*N+igll1;
-      for(igll2 = 0; igll2 <= pbdir->N; igll2++){
-	i2 = pbdir->map2[ie2][igll2];
+      for(igll2 = 0; igll2 <= sim->N; igll2++){
+	i2 = sim->map2[ie2][igll2];
 	//i2 = ie2*N+igll2;
 
-	if(i2 != 0 && i2 != pbdir->ng2-1){
-	  dz_deta = -pbdir->xi_x[ie2][ie1][igll2][igll1]*pbdir->Je[ie2][ie1][igll2][igll1];
-	  dx_deta =  pbdir->xi_z[ie2][ie1][igll2][igll1]*pbdir->Je[ie2][ie1][igll2][igll1];
+	if(i2 != 0 && i2 != sim->ng2-1){
+	  dz_deta = -sim->xi_x[ie2][ie1][igll2][igll1]*sim->Je[ie2][ie1][igll2][igll1];
+	  dx_deta =  sim->xi_z[ie2][ie1][igll2][igll1]*sim->Je[ie2][ie1][igll2][igll1];
 	  jac1d = sqrt(dx_deta*dx_deta + dz_deta*dz_deta);
 	  //normal pointing top -n, n = (nz,nx) = (-dx/du, dz/du)/sqrt( (dx/du)^2 + (dz/du)^2 )
 	  nz = -dx_deta/jac1d;
 	  nx = +dz_deta/jac1d;
 	  //T = T_normal + T_tangetial
-	  tmpvx = tmpvz = 0.5*pbdir->dt;
+	  tmpvx = tmpvz = 0.5*sim->dt;
 	  tmp = tmpvx*nx + tmpvz*nz;
-	  tz = pbdir->rho[i2][i1]*(pbdir->vp[i2][i1]*tmp*nz + pbdir->vs[i2][i1]*(tmpvz-tmp*nz));
-	  tx = pbdir->rho[i2][i1]*(pbdir->vp[i2][i1]*tmp*nx + pbdir->vs[i2][i1]*(tmpvx-tmp*nx));
+	  tz = sim->rho[i2][i1]*(sim->vp[i2][i1]*tmp*nz + sim->vs[i2][i1]*(tmpvz-tmp*nz));
+	  tx = sim->rho[i2][i1]*(sim->vp[i2][i1]*tmp*nx + sim->vs[i2][i1]*(tmpvx-tmp*nx));
 
-	  pbdir->Mz[i2][i1] +=  tz*jac1d*pbdir->wi[igll2];
-	  pbdir->Mx[i2][i1] +=  tx*jac1d*pbdir->wi[igll2];
+	  sim->Mz[i2][i1] +=  tz*jac1d*sim->wi[igll2];
+	  sim->Mx[i2][i1] +=  tx*jac1d*sim->wi[igll2];
 	}
       }
     }
   }
   //bottom
-  ie1 = pbdir->ne1-1;
-  for(ie2 = 0; ie2<pbdir->ne2; ie2++){
-    igll1 = pbdir->N;
-    i1 = pbdir->map1[ie1][igll1];
+  ie1 = sim->ne1-1;
+  for(ie2 = 0; ie2<sim->ne2; ie2++){
+    igll1 = sim->N;
+    i1 = sim->map1[ie1][igll1];
     //i1 = ie1*N+igll1;
-    for(igll2 = 0; igll2 <= pbdir->N; igll2++){
-      i2 = pbdir->map2[ie2][igll2];
+    for(igll2 = 0; igll2 <= sim->N; igll2++){
+      i2 = sim->map2[ie2][igll2];
       //i2 = ie2*N+igll2;
-      if(i2 != 0 && i2 != pbdir->ng2-1){//exclude corner points where normal in z and x conflict
-	dz_deta = -pbdir->xi_x[ie2][ie1][igll2][igll1]*pbdir->Je[ie2][ie1][igll2][igll1];
-	dx_deta =  pbdir->xi_z[ie2][ie1][igll2][igll1]*pbdir->Je[ie2][ie1][igll2][igll1];
+      if(i2 != 0 && i2 != sim->ng2-1){//exclude corner points where normal in z and x conflict
+	dz_deta = -sim->xi_x[ie2][ie1][igll2][igll1]*sim->Je[ie2][ie1][igll2][igll1];
+	dx_deta =  sim->xi_z[ie2][ie1][igll2][igll1]*sim->Je[ie2][ie1][igll2][igll1];
 	jac1d = sqrt(dx_deta*dx_deta + dz_deta*dz_deta);
 	//normal pointing bottom +n, n = (nz,nx) = (-dx/du, dz/du)/sqrt( (dx/du)^2 + (dz/du)^2 )
 	nz = +dx_deta/jac1d;
 	nx = -dz_deta/jac1d;
 	//T = T_normal + T_tangetial
-	tmpvx = tmpvz = 0.5*pbdir->dt;
+	tmpvx = tmpvz = 0.5*sim->dt;
 	tmp = tmpvx*nx + tmpvz*nz;
-	tz = pbdir->rho[i2][i1]*(pbdir->vp[i2][i1]*tmp*nz + pbdir->vs[i2][i1]*(tmpvz-tmp*nz));
-	tx = pbdir->rho[i2][i1]*(pbdir->vp[i2][i1]*tmp*nx + pbdir->vs[i2][i1]*(tmpvx-tmp*nx));
+	tz = sim->rho[i2][i1]*(sim->vp[i2][i1]*tmp*nz + sim->vs[i2][i1]*(tmpvz-tmp*nz));
+	tx = sim->rho[i2][i1]*(sim->vp[i2][i1]*tmp*nx + sim->vs[i2][i1]*(tmpvx-tmp*nx));
 
-	pbdir->Mz[i2][i1] +=  tz*jac1d*pbdir->wi[igll2];
-	pbdir->Mx[i2][i1] +=  tx*jac1d*pbdir->wi[igll2];
+	sim->Mz[i2][i1] +=  tz*jac1d*sim->wi[igll2];
+	sim->Mx[i2][i1] +=  tx*jac1d*sim->wi[igll2];
       }
     }
   }
   //left
   ie2 = 0;
-  for(ie1 = 0; ie1<pbdir->ne1; ie1++){
+  for(ie1 = 0; ie1<sim->ne1; ie1++){
     igll2 = 0;
-    i2 = pbdir->map2[ie2][igll2];
+    i2 = sim->map2[ie2][igll2];
     //i2 = ie2*N+igll2;
-    for(igll1 = 0; igll1 <= pbdir->N; igll1++){
-      i1 = pbdir->map1[ie1][igll1];
+    for(igll1 = 0; igll1 <= sim->N; igll1++){
+      i1 = sim->map1[ie1][igll1];
       //i1 = ie1*N+igll1;
-      if(i1 != 0 && i1 != pbdir->ng1-1){//exclude corner points where normal in z and x conflict
-	dz_dxi =  pbdir->eta_x[ie2][ie1][igll2][igll1]*pbdir->Je[ie2][ie1][igll2][igll1];
-	dx_dxi = -pbdir->eta_z[ie2][ie1][igll2][igll1]*pbdir->Je[ie2][ie1][igll2][igll1];
+      if(i1 != 0 && i1 != sim->ng1-1){//exclude corner points where normal in z and x conflict
+	dz_dxi =  sim->eta_x[ie2][ie1][igll2][igll1]*sim->Je[ie2][ie1][igll2][igll1];
+	dx_dxi = -sim->eta_z[ie2][ie1][igll2][igll1]*sim->Je[ie2][ie1][igll2][igll1];
 	jac1d = sqrt(dx_dxi*dx_dxi + dz_dxi*dz_dxi);
 	//normal pointing left -n, n = (nz,nx) = (-dx/du,dz/du)/jac1d
 	nz = +dx_dxi/jac1d;
 	nx = -dz_dxi/jac1d;
 	//T = T_normal + T_tangetial
-	tmpvx = tmpvz = 0.5*pbdir->dt;
+	tmpvx = tmpvz = 0.5*sim->dt;
 	tmp = tmpvx*nx + tmpvz*nz;
-	tz = pbdir->rho[i2][i1]*(pbdir->vp[i2][i1]*tmp*nz + pbdir->vs[i2][i1]*(tmpvz-tmp*nz));
-	tx = pbdir->rho[i2][i1]*(pbdir->vp[i2][i1]*tmp*nx + pbdir->vs[i2][i1]*(tmpvx-tmp*nx));
+	tz = sim->rho[i2][i1]*(sim->vp[i2][i1]*tmp*nz + sim->vs[i2][i1]*(tmpvz-tmp*nz));
+	tx = sim->rho[i2][i1]*(sim->vp[i2][i1]*tmp*nx + sim->vs[i2][i1]*(tmpvx-tmp*nx));
 
-	pbdir->Mz[i2][i1] +=  tz*jac1d*pbdir->wi[igll1];
-	pbdir->Mx[i2][i1] +=  tx*jac1d*pbdir->wi[igll1];
+	sim->Mz[i2][i1] +=  tz*jac1d*sim->wi[igll1];
+	sim->Mx[i2][i1] +=  tx*jac1d*sim->wi[igll1];
       }
     }
   }
   //right
-  ie2 = pbdir->ne2-1;
-  for(ie1 = 0; ie1<pbdir->ne1; ie1++){
-    igll2 = pbdir->N;
-    i2 = pbdir->map2[ie2][igll2];
+  ie2 = sim->ne2-1;
+  for(ie1 = 0; ie1<sim->ne1; ie1++){
+    igll2 = sim->N;
+    i2 = sim->map2[ie2][igll2];
     //i2 = ie2*N+igll2;
-    for(igll1 = 0; igll1 <= pbdir->N; igll1++){
-      i1 = pbdir->map1[ie1][igll1];
+    for(igll1 = 0; igll1 <= sim->N; igll1++){
+      i1 = sim->map1[ie1][igll1];
       //i1 = ie1*N+igll1;
-      if(i1 != 0 && i1 != pbdir->ng1-1){//exclude corner points where normal in z and x conflict
-	dz_dxi =  pbdir->eta_x[ie2][ie1][igll2][igll1]*pbdir->Je[ie2][ie1][igll2][igll1];
-	dx_dxi = -pbdir->eta_z[ie2][ie1][igll2][igll1]*pbdir->Je[ie2][ie1][igll2][igll1];
+      if(i1 != 0 && i1 != sim->ng1-1){//exclude corner points where normal in z and x conflict
+	dz_dxi =  sim->eta_x[ie2][ie1][igll2][igll1]*sim->Je[ie2][ie1][igll2][igll1];
+	dx_dxi = -sim->eta_z[ie2][ie1][igll2][igll1]*sim->Je[ie2][ie1][igll2][igll1];
 	jac1d = sqrt(dx_dxi*dx_dxi + dz_dxi*dz_dxi);
 	//normal pointing right n, n = (nz,nx) = (-dx/du,dz/du)/jac1d
 	nz = -dx_dxi/jac1d;
 	nx = +dz_dxi/jac1d;
 	//T = T_normal + T_tangetial
-	tmpvx = tmpvz = 0.5*pbdir->dt;
+	tmpvx = tmpvz = 0.5*sim->dt;
 	tmp = tmpvx*nx + tmpvz*nz;
-	tz = pbdir->rho[i2][i1]*(pbdir->vp[i2][i1]*tmp*nz + pbdir->vs[i2][i1]*(tmpvz-tmp*nz));
-	tx = pbdir->rho[i2][i1]*(pbdir->vp[i2][i1]*tmp*nx + pbdir->vs[i2][i1]*(tmpvx-tmp*nx));
+	tz = sim->rho[i2][i1]*(sim->vp[i2][i1]*tmp*nz + sim->vs[i2][i1]*(tmpvz-tmp*nz));
+	tx = sim->rho[i2][i1]*(sim->vp[i2][i1]*tmp*nx + sim->vs[i2][i1]*(tmpvx-tmp*nx));
 
-	pbdir->Mz[i2][i1] +=  tz*jac1d*pbdir->wi[igll1];
-	pbdir->Mx[i2][i1] +=  tx*jac1d*pbdir->wi[igll1];
+	sim->Mz[i2][i1] +=  tz*jac1d*sim->wi[igll1];
+	sim->Mx[i2][i1] +=  tx*jac1d*sim->wi[igll1];
       }
     }
   }

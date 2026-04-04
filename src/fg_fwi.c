@@ -8,60 +8,116 @@
 #include "sem2d.h"
 #include "mpi_info.h"
 
-acqui_t *acqui;
-pbdir_t *pbdir;
+acq_t *acq;
+sim_t *sim;
 fwi_t *fwi;
 
-void fg_fwi_init(acqui_t *acqui_, pbdir_t *pbdir_, fwi_t *fwi_)
+void mesh_init(acq_t *acq, sim_t *sim);
+void mesh_valence_init(sim_t *sim);
+void mesh_proj(acq_t *acq, sim_t *sim, int fd2sem, float **field_fd, float **field_sem);
+void save_wavefield(sim_t *sim, char *filename, float **uz, float **ux);
+
+void gradient_quotient(float **quotient);
+void build_gradient_cij(acq_t *acq, sim_t *sim,
+			float **gc11,float **gc13,float **gc33,float **gc55, int it);
+void build_gradient_rho(acq_t *acq, sim_t *sim, float **grho, int it);
+void scale_gradient(sim_t *sim, float **quotient, float **grho, 
+		    float **gc11, float **gc13, float **gc33, float **gc55);
+void convert_gradient(sim_t *sim, float **grho, float **gc11, float **gc13, float **gc33, float **gc55,
+		      float **gvp, float **gvs);
+
+void lagrange_interp(float *weight, float xx, float *x, int N);
+float lagrange_derivative(int i, int j, int N, float *xi);
+void gll_init(int N, int ne1, int ne2, float *xi, float *wi, float **dlag, int **map1, int **map2);
+
+void mass_matrix_init(sim_t *sim);
+void mass_matrix_inverse();
+void mass_matrix_abc(sim_t *sim);
+void apply_abc(sim_t *sim, int adj);
+
+void examine_dt_dx(acq_t *acq, sim_t *sim);
+
+void timestepping_init(sim_t *sim, int adj);
+void timestepping_close(sim_t *sim, int adj);
+void timestepping_prediction(sim_t *sim, int it, int adj);
+void timestepping_resolution(sim_t *sim, int it, int adj);
+void timestepping_correction(sim_t *sim, int it, int adj);
+void add_source(acq_t *acq, sim_t *sim, int it);
+
+void computing_box_init(acq_t *acq, sim_t *sim, int adj);
+void computing_box_close(sim_t *sim, int adj);
+
+void extract_wavefield(acq_t *acq, sim_t *sim, int it);
+
+void read_data(acq_t *acq, sim_t *sim);
+void write_data(acq_t *acq, sim_t *sim);
+void setup_rho_cij(sim_t *sim);
+
+float fwi_adjoint_source(acq_t *acq, sim_t *sim);
+void rtm_adjoint_source(acq_t *acq, sim_t *sim);
+void add_adjoint_source(acq_t *acq, sim_t *sim, int it);
+
+void cp_binomial_redistribute(int *p, int l, int c);
+int cp_steps(int nt, int nc, int *levels);
+void checkpoint_init(sim_t *sim);
+void checkpoint_close(sim_t *sim);
+void checkpoint_transfer(sim_t *sim, int c2w, int ic);
+
+void setup_data_weight(acq_t *acq, sim_t *sim);
+
+void log_exp_scaling(int flag, int n, float *x, float *y);
+
+
+void fg_fwi_init(acq_t *acq_, sim_t *sim_, fwi_t *fwi_)
 {
-  acqui = acqui_;
-  pbdir = pbdir_;
+  acq = acq_;
+  sim = sim_;
   fwi = fwi_;
   
-  if(!getparint("nc", &pbdir->nc)) pbdir->nc = NINT(log(pbdir->nt)/log(2.));
+  if(!getparint("nc", &sim->nc)) sim->nc = NINT(log(sim->nt)/log(2.));
   //number of checkpoints,default = optimal value
-  if(!getparint("dr", &pbdir->dr)) pbdir->dr = 8;//decimation ratio from CFL to Nyquist
-  if(pbdir->nt%pbdir->dr != 0) err("nt must be a multiple of dr!");
+  if(!getparint("dr", &sim->dr)) sim->dr = 8;//decimation ratio from CFL to Nyquist
+  if(sim->nt%sim->dr != 0) err("nt must be a multiple of dr!");
 
-  pbdir->cpit = alloc1int(pbdir->nc);
-  pbdir->valence = alloc2float(pbdir->ng1, pbdir->ng2);
-  mesh_valence_init(pbdir);
-  if(pbdir->idat_vz == 1) {
-    pbdir->dobs_vz = alloc2float(pbdir->nt, acqui->nrec);
-    pbdir->dcal_vz = alloc2float(pbdir->nt, acqui->nrec);
-    pbdir->dres_vz = alloc2float(pbdir->nt, acqui->nrec);
-    memset(pbdir->dobs_vz[0],0,pbdir->nt*acqui->nrec*sizeof(float));
-    memset(pbdir->dcal_vz[0],0,pbdir->nt*acqui->nrec*sizeof(float));
-    memset(pbdir->dres_vz[0],0,pbdir->nt*acqui->nrec*sizeof(float));
+  sim->cpit = alloc1int(sim->nc);
+  sim->valence = alloc2float(sim->ng1, sim->ng2);
+  mesh_valence_init(sim);
+  if(sim->idat_vz == 1) {
+    sim->dobs_vz = alloc2float(sim->nt, acq->nrec);
+    sim->dcal_vz = alloc2float(sim->nt, acq->nrec);
+    sim->dres_vz = alloc2float(sim->nt, acq->nrec);
+    memset(sim->dobs_vz[0],0,sim->nt*acq->nrec*sizeof(float));
+    memset(sim->dcal_vz[0],0,sim->nt*acq->nrec*sizeof(float));
+    memset(sim->dres_vz[0],0,sim->nt*acq->nrec*sizeof(float));
   }
-  if(pbdir->idat_vx == 1) {
-    pbdir->dobs_vx = alloc2float(pbdir->nt, acqui->nrec);
-    pbdir->dcal_vx = alloc2float(pbdir->nt, acqui->nrec);
-    pbdir->dres_vx = alloc2float(pbdir->nt, acqui->nrec);
-    memset(pbdir->dobs_vx[0],0,pbdir->nt*acqui->nrec*sizeof(float));
-    memset(pbdir->dcal_vx[0],0,pbdir->nt*acqui->nrec*sizeof(float));
-    memset(pbdir->dres_vx[0],0,pbdir->nt*acqui->nrec*sizeof(float));
+  if(sim->idat_vx == 1) {
+    sim->dobs_vx = alloc2float(sim->nt, acq->nrec);
+    sim->dcal_vx = alloc2float(sim->nt, acq->nrec);
+    sim->dres_vx = alloc2float(sim->nt, acq->nrec);
+    memset(sim->dobs_vx[0],0,sim->nt*acq->nrec*sizeof(float));
+    memset(sim->dcal_vx[0],0,sim->nt*acq->nrec*sizeof(float));
+    memset(sim->dres_vx[0],0,sim->nt*acq->nrec*sizeof(float));
   }
 
-  read_data(pbdir);//read observed data
-  setup_data_weight(acqui, pbdir);
+  read_data(acq, sim);//read observed data
+  setup_data_weight(acq, sim);
 
 }
 
 void fg_fwi_close()
 {
-  free1int(pbdir->cpit);
-  free2float(pbdir->valence);
+  free1int(sim->cpit);
+  free2float(sim->valence);
 
-  if(pbdir->idat_vz == 1) {
-    free2float(pbdir->dobs_vz);
-    free2float(pbdir->dcal_vz);
-    free2float(pbdir->dres_vz);
+  if(sim->idat_vz == 1) {
+    free2float(sim->dobs_vz);
+    free2float(sim->dcal_vz);
+    free2float(sim->dres_vz);
   }
-  if(pbdir->idat_vx == 1) {
-    free2float(pbdir->dobs_vx);
-    free2float(pbdir->dcal_vx);
-    free2float(pbdir->dres_vx);
+  if(sim->idat_vx == 1) {
+    free2float(sim->dobs_vx);
+    free2float(sim->dcal_vx);
+    free2float(sim->dres_vx);
   }
 
 }
@@ -81,125 +137,125 @@ float fg_fwi(float *x, float *g)
   //switch from dimensionless to physical variables
   for(i = 0,offset = 0; i<fwi->npar; i++){
     if(fwi->idxpar[i] == 0) {//parameter index=0, rho
-      log_exp_scaling(2, pbdir->ng12, x+offset, &pbdir->rho[0][0]);
-      offset += pbdir->ng12;
+      log_exp_scaling(2, sim->ng12, x+offset, &sim->rho[0][0]);
+      offset += sim->ng12;
     } else if(fwi->idxpar[i] == 1) {//parameter index=1, vp
-      log_exp_scaling(2, pbdir->ng12, x+offset, &pbdir->vp[0][0]);
-      offset += pbdir->ng12;
+      log_exp_scaling(2, sim->ng12, x+offset, &sim->vp[0][0]);
+      offset += sim->ng12;
     } else if(fwi->idxpar[i] == 2) {//parameter index=2, vs
-      log_exp_scaling(2, pbdir->ng12, x+offset, &pbdir->vs[0][0]);
-      offset += pbdir->ng12;
+      log_exp_scaling(2, sim->ng12, x+offset, &sim->vs[0][0]);
+      offset += sim->ng12;
     }
   }
     
-  grho = alloc2float(pbdir->ng1, pbdir->ng2);
-  gc11 = alloc2float(pbdir->ng1, pbdir->ng2);
-  gc13 = alloc2float(pbdir->ng1, pbdir->ng2);
-  gc33 = alloc2float(pbdir->ng1, pbdir->ng2);
-  gc55 = alloc2float(pbdir->ng1, pbdir->ng2);
-  gvp = alloc2float(pbdir->ng1, pbdir->ng2);
-  gvs = alloc2float(pbdir->ng1, pbdir->ng2);
-  memset(grho[0], 0, pbdir->ng12*sizeof(float));
-  memset(gc11[0], 0, pbdir->ng12*sizeof(float));
-  memset(gc13[0], 0, pbdir->ng12*sizeof(float));
-  memset(gc33[0], 0, pbdir->ng12*sizeof(float));
-  memset(gc55[0], 0, pbdir->ng12*sizeof(float));
-  memset(gvp[0], 0, pbdir->ng12*sizeof(float));
-  memset(gvs[0], 0, pbdir->ng12*sizeof(float));
+  grho = alloc2float(sim->ng1, sim->ng2);
+  gc11 = alloc2float(sim->ng1, sim->ng2);
+  gc13 = alloc2float(sim->ng1, sim->ng2);
+  gc33 = alloc2float(sim->ng1, sim->ng2);
+  gc55 = alloc2float(sim->ng1, sim->ng2);
+  gvp = alloc2float(sim->ng1, sim->ng2);
+  gvs = alloc2float(sim->ng1, sim->ng2);
+  memset(grho[0], 0, sim->ng12*sizeof(float));
+  memset(gc11[0], 0, sim->ng12*sizeof(float));
+  memset(gc13[0], 0, sim->ng12*sizeof(float));
+  memset(gc33[0], 0, sim->ng12*sizeof(float));
+  memset(gc55[0], 0, sim->ng12*sizeof(float));
+  memset(gvp[0], 0, sim->ng12*sizeof(float));
+  memset(gvs[0], 0, sim->ng12*sizeof(float));
 
-  setup_rho_cij(pbdir);
-  examine_dt_dx(pbdir);
-  mass_matrix_init(pbdir);
-  mass_matrix_abc(pbdir);
-  mass_matrix_inverse(pbdir);
+  setup_rho_cij(sim);
+  examine_dt_dx(acq, sim);
+  mass_matrix_init(sim);
+  mass_matrix_abc(sim);
+  mass_matrix_inverse(sim);
   adj = 1;
-  timestepping_init(pbdir, adj);
-  computing_box_init(acqui, pbdir, adj);
+  timestepping_init(sim, adj);
+  computing_box_init(acq, sim, adj);
   adj = 0;
-  timestepping_init(pbdir, adj);
-  computing_box_init(acqui, pbdir, adj);
+  timestepping_init(sim, adj);
+  computing_box_init(acq, sim, adj);
 
   //Part I: Forward simulation
-  checkpoint_init(pbdir);
-  cp_binomial_redistribute(pbdir->cpit, pbdir->nt/pbdir->dr, pbdir->nc);
-  //for(it=0; it<pbdir->nc; it++) printf("%d\n", pbdir->cpit[it]*pbdir->dr);
+  checkpoint_init(sim);
+  cp_binomial_redistribute(sim->cpit, sim->nt/sim->dr, sim->nc);
+  //for(it=0; it<sim->nc; it++) printf("%d\n", sim->cpit[it]*sim->dr);
   steps = 0; ic = 0;
-  for(it = 0; it<pbdir->nt; it++){
+  for(it = 0; it<sim->nt; it++){
     if(iproc == 0 && it%50 == 0) printf("it-----%d\n", it);
 
-    timestepping_prediction(pbdir, it, adj);
-    timestepping_resolution(pbdir, it, adj);
-    add_source(pbdir, it);
-    apply_abc(pbdir, adj);
-    timestepping_correction(pbdir, it, adj);
+    timestepping_prediction(sim, it, adj);
+    timestepping_resolution(sim, it, adj);
+    add_source(acq, sim, it);
+    apply_abc(sim, adj);
+    timestepping_correction(sim, it, adj);
 
     /*
     if(iproc == 0 && it == 500){
-      mesh_proj(pbdir, 0, pbdir->fdrho, pbdir->fwd_uz);
+      mesh_proj(sim, 0, sim->fdrho, sim->fwd_uz);
       fp = fopen("uz_new.bin","wb");
-      fwrite(pbdir->fdrho[0], pbdir->n12*sizeof(float),1,fp);
+      fwrite(sim->fdrho[0], sim->n12*sizeof(float),1,fp);
       fclose(fp);
-      mesh_proj(pbdir, 0, pbdir->fdrho, pbdir->fwd_ux);
+      mesh_proj(sim, 0, sim->fdrho, sim->fwd_ux);
       fp = fopen("ux_new.bin","wb");
-      fwrite(pbdir->fdrho[0], pbdir->n12*sizeof(float),1,fp);
+      fwrite(sim->fdrho[0], sim->n12*sizeof(float),1,fp);
       fclose(fp);
       fflush(stdout);
       //save_wavefield("uzux.txt",wfwd->uz,wfwd->ux,coord,xi,ng1,ng2,ne1,ne2,N);
     }
     */
-    extract_wavefield(pbdir, it);
-    if(it == pbdir->cpit[ic]*pbdir->dr) {//it is a checkpoint, store wavefield
+    extract_wavefield(acq, sim, it);
+    if(it == sim->cpit[ic]*sim->dr) {//it is a checkpoint, store wavefield
       //printf("cp[%d] = %d\n",ic,it);
-      checkpoint_transfer(pbdir, 0, ic); //c2w = false
+      checkpoint_transfer(sim, 0, ic); //c2w = false
       ic++;//update counter ic
     }
     steps++;
   }
 
-  fcost_dat = fwi_adjoint_source(acqui, pbdir);
+  fcost_dat = fwi_adjoint_source(acq, sim);
   MPI_Allreduce(&fcost_dat,&fcost,1,MPI_FLOAT,MPI_SUM,MPI_COMM_WORLD);//sum over all shots
     
   //Part II: Adjoint simulation + gradient integration
-  for(it = pbdir->nt-2; it >= 0; it--){
+  for(it = sim->nt-2; it >= 0; it--){
     if(iproc == 0 && it%50 == 0) printf("it-----%d\n", it);
 
     //---------------1. adjoint simulation----------------------
     adj = 1;
-    timestepping_prediction(pbdir, it, adj);
-    timestepping_resolution(pbdir, it, adj);
-    add_adjoint_source(acqui, pbdir, it);
-    apply_abc(pbdir, adj);
-    timestepping_correction(pbdir, it, adj);
+    timestepping_prediction(sim, it, adj);
+    timestepping_resolution(sim, it, adj);
+    add_adjoint_source(acq, sim, it);
+    apply_abc(sim, adj);
+    timestepping_correction(sim, it, adj);
 
-    if(it%pbdir->dr == 0){
+    if(it%sim->dr == 0){
       //------------------------------------------------------------
       //2. reconstruct forward wavefield using binomial checkpointing
       //first, find the closest checkpoint prior to current time step it
-      ic = pbdir->nc-1;
-      while(ic >= 0 && it<pbdir->cpit[ic]*pbdir->dr) ic--;//then it >= cpit[ic]*dr
+      ic = sim->nc-1;
+      while(ic >= 0 && it<sim->cpit[ic]*sim->dr) ic--;//then it >= cpit[ic]*dr
 
-      checkpoint_transfer(pbdir, 1, ic);//c2w = true
-      if(it>pbdir->cpit[ic]*pbdir->dr){//step it is not checkpoint
+      checkpoint_transfer(sim, 1, ic);//c2w = true
+      if(it>sim->cpit[ic]*sim->dr){//step it is not checkpoint
   	//redistribute idle checkpoint between cpit[ic] and it
-  	l = it/pbdir->dr-pbdir->cpit[ic]+1;
-  	c = pbdir->nc-ic;
+  	l = it/sim->dr-sim->cpit[ic]+1;
+  	c = sim->nc-ic;
   	if(l>2 && c>1){
-  	  offset = pbdir->cpit[ic];
-  	  cp_binomial_redistribute(pbdir->cpit+ic,l,c);
-  	  for(i = 0; i<c; i++) pbdir->cpit[i+ic] += offset; //printf("cp[%d] = %d\n",i+ic,cpit[i+ic]);
+  	  offset = sim->cpit[ic];
+  	  cp_binomial_redistribute(sim->cpit+ic,l,c);
+  	  for(i = 0; i<c; i++) sim->cpit[i+ic] += offset; //printf("cp[%d] = %d\n",i+ic,cpit[i+ic]);
   	}
-  	for(i = 1,itt = pbdir->cpit[ic]*pbdir->dr+1; itt <= it; itt++){
+  	for(i = 1,itt = sim->cpit[ic]*sim->dr+1; itt <= it; itt++){
   	  //forward modeling
 	  adj = 0;
-	  timestepping_prediction(pbdir, it, adj);
-	  timestepping_resolution(pbdir, it, adj);
-	  add_source(pbdir, it);
-	  apply_abc(pbdir, adj);
-	  timestepping_correction(pbdir, it, adj);
+	  timestepping_prediction(sim, it, adj);
+	  timestepping_resolution(sim, it, adj);
+	  add_source(acq, sim, it);
+	  apply_abc(sim, adj);
+	  timestepping_correction(sim, it, adj);
 
   	  //store (nc-ic) snapshots into the idle checkpoints on the fly, may be used later
-  	  while(ic+i<pbdir->nc &&itt == pbdir->cpit[ic+i]*pbdir->dr){//store wavefield into checkpoint
-  	    checkpoint_transfer(pbdir, 0, ic+i);//c2w = false
+  	  while(ic+i<sim->nc &&itt == sim->cpit[ic+i]*sim->dr){//store wavefield into checkpoint
+  	    checkpoint_transfer(sim, 0, ic+i);//c2w = false
   	    i++;
   	  }
   	  steps++;
@@ -207,69 +263,69 @@ float fg_fwi(float *x, float *g)
 
   	//---------------------------------------------------------------
   	//3. build gradient w.r.t. rho and cij at Nyquist step
-  	build_gradient_rho(acqui, pbdir, grho, it);
-  	build_gradient_cij(acqui, pbdir, gc11, gc13, gc33, gc55,it);
+  	build_gradient_rho(acq, sim, grho, it);
+  	build_gradient_cij(acq, sim, gc11, gc13, gc33, gc55,it);
       }
     }
   }
   //printf("steps to recompute incident field = %d\n",steps);
-  checkpoint_close(pbdir);
+  checkpoint_close(sim);
   adj = 0;
-  timestepping_close(pbdir, adj);
-  computing_box_close(acqui, adj);
+  timestepping_close(sim, adj);
+  computing_box_close(sim, adj);
   adj = 1;
-  timestepping_close(pbdir, adj);
-  computing_box_close(acqui, adj);
+  timestepping_close(sim, adj);
+  computing_box_close(sim, adj);
   
   //multiply the scaling with dr, dt and valence at each SEM grid point
-  scale_gradient(pbdir,pbdir->valence,grho,gc11,gc13,gc33,gc55);
+  scale_gradient(sim, sim->valence, grho, gc11, gc13, gc33, gc55);
   //convert gradient w.r.t. rho + cij to other parameterization using chain rule
-  convert_gradient(grho,gc11,gc13,gc33,gc55,gvp,gvs);
+  convert_gradient(sim, grho, gc11, gc13, gc33, gc55, gvp, gvs);
 
-  MPI_Allreduce(grho[0], gc11[0], pbdir->ng12, MPI_FLOAT, MPI_SUM, MPI_COMM_WORLD);
-  memcpy(grho[0], gc11[0], pbdir->ng12*sizeof(float));
-  MPI_Allreduce(gvp[0], gc33[0], pbdir->ng12, MPI_FLOAT, MPI_SUM, MPI_COMM_WORLD);
-  memcpy(gvp[0], gc33[0], pbdir->ng12*sizeof(float));
-  MPI_Allreduce(gvs[0], gc55[0], pbdir->ng12, MPI_FLOAT, MPI_SUM, MPI_COMM_WORLD);
-  memcpy(gvs[0], gc55[0], pbdir->ng12*sizeof(float));
+  MPI_Allreduce(grho[0], gc11[0], sim->ng12, MPI_FLOAT, MPI_SUM, MPI_COMM_WORLD);
+  memcpy(grho[0], gc11[0], sim->ng12*sizeof(float));
+  MPI_Allreduce(gvp[0], gc33[0], sim->ng12, MPI_FLOAT, MPI_SUM, MPI_COMM_WORLD);
+  memcpy(gvp[0], gc33[0], sim->ng12*sizeof(float));
+  MPI_Allreduce(gvs[0], gc55[0], sim->ng12, MPI_FLOAT, MPI_SUM, MPI_COMM_WORLD);
+  memcpy(gvs[0], gc55[0], sim->ng12*sizeof(float));
   ierr = MPI_Barrier(MPI_COMM_WORLD);
 
   if(iproc==0){
     fp = fopen("grho.bin","wb");
-    fwrite(grho[0],pbdir->ng12*sizeof(float),1,fp);
+    fwrite(grho[0],sim->ng12*sizeof(float),1,fp);
     fclose(fp);
     fp = fopen("gvp.bin","wb");
-    fwrite(gvp[0],pbdir->ng12*sizeof(float),1,fp);
+    fwrite(gvp[0],sim->ng12*sizeof(float),1,fp);
     fclose(fp);
     fp = fopen("gvs.bin","wb");
-    fwrite(gvs[0],pbdir->ng12*sizeof(float),1,fp);
+    fwrite(gvs[0],sim->ng12*sizeof(float),1,fp);
     fclose(fp);
   }
 
 
   //scale to dimensionless parameters
-  for(i2=0; i2<pbdir->ng2; i2++){
-    for(i1=0; i1<pbdir->ng1; i1++){
-      grho[i2][i1] *= pbdir->rho[i2][i1];
-      gvp[i2][i1] *= pbdir->vp[i2][i1];
-      gvs[i2][i1] *= pbdir->vs[i2][i1];
+  for(i2=0; i2<sim->ng2; i2++){
+    for(i1=0; i1<sim->ng1; i1++){
+      grho[i2][i1] *= sim->rho[i2][i1];
+      gvp[i2][i1] *= sim->vp[i2][i1];
+      gvs[i2][i1] *= sim->vs[i2][i1];
     }
   }
   //copy the estimated gradient into gradient vector for optimization
   for(i = 0,offset = 0; i<fwi->npar; i++){
     if(fwi->idxpar[i] == 0) {
-      memcpy(g+offset, grho[0], pbdir->ng12*sizeof(float));
-      offset += pbdir->ng12;
+      memcpy(g+offset, grho[0], sim->ng12*sizeof(float));
+      offset += sim->ng12;
     } else if(fwi->idxpar[i] == 1) {
-      memcpy(g+offset, gvp[0], pbdir->ng12*sizeof(float));
-      offset += pbdir->ng12;
+      memcpy(g+offset, gvp[0], sim->ng12*sizeof(float));
+      offset += sim->ng12;
     } else if(fwi->idxpar[i] == 2) {
-      memcpy(g+offset, gvs[0], pbdir->ng12*sizeof(float));
-      offset += pbdir->ng12;
+      memcpy(g+offset, gvs[0], sim->ng12*sizeof(float));
+      offset += sim->ng12;
     }
   }
 
-  if(pbdir->mode == 1 && !alphainit){
+  if(sim->mode == 1 && !alphainit){
     //initialize a scaling factor to globally scale objective function
     for(i = 0,s1 = s2 = 0; i<fwi->n; i++){
       s1 += fabs(x[i]);
@@ -313,26 +369,26 @@ void precondition(float *x)
   
   j = 0;
   for(ipar=0; ipar<fwi->npar; ++ipar){
-    for(i2=0; i2<pbdir->ng2; i2++){
-      ie2 = i2/pbdir->N;
-      igll2 = i2%pbdir->N;
-      if(i2 == pbdir->ng2-1){ ie2 = pbdir->ne2-1; igll2 = pbdir->N; }
-      wx = 0.5*(pbdir->xi[igll2]+1.);
+    for(i2=0; i2<sim->ng2; i2++){
+      ie2 = i2/sim->N;
+      igll2 = i2%sim->N;
+      if(i2 == sim->ng2-1){ ie2 = sim->ne2-1; igll2 = sim->N; }
+      wx = 0.5*(sim->xi[igll2]+1.);
 
-      for(i1=0; i1<pbdir->ng1; i1++){
-	ie1 = i1/pbdir->N;
-	igll1 = i1%pbdir->N;
-	if(i1 == pbdir->ng1-1){ ie1 = pbdir->ne1-1; igll1 = pbdir->N; }
-	wz = 0.5*(pbdir->xi[igll1]+1.);
+      for(i1=0; i1<sim->ng1; i1++){
+	ie1 = i1/sim->N;
+	igll1 = i1%sim->N;
+	if(i1 == sim->ng1-1){ ie1 = sim->ne1-1; igll1 = sim->N; }
+	wz = 0.5*(sim->xi[igll1]+1.);
 
-	z0 = pbdir->coord[ie2][ie1][0][0]; 
-	z1 = pbdir->coord[ie2][ie1][1][0]; 
-	z2 = pbdir->coord[ie2][ie1][2][0]; 
-	z3 = pbdir->coord[ie2][ie1][3][0]; 
-	/* x0 = pbdir->coord[ie2][ie1][0][1];  */
-	/* x1 = pbdir->coord[ie2][ie1][1][1];  */
-	/* x2 = pbdir->coord[ie2][ie1][2][1];  */
-	/* x3 = pbdir->coord[ie2][ie1][3][1];  */
+	z0 = sim->coord[ie2][ie1][0][0]; 
+	z1 = sim->coord[ie2][ie1][1][0]; 
+	z2 = sim->coord[ie2][ie1][2][0]; 
+	z3 = sim->coord[ie2][ie1][3][0]; 
+	/* x0 = sim->coord[ie2][ie1][0][1];  */
+	/* x1 = sim->coord[ie2][ie1][1][1];  */
+	/* x2 = sim->coord[ie2][ie1][2][1];  */
+	/* x3 = sim->coord[ie2][ie1][3][1];  */
 
 	z = z0*(1.-wz)*(1.-wx)+z1*wz*(1.-wx)+z2*wz*wx+z3*(1.-wz)*wx;
 	//x = x0*(1.-wz)*(1.-wx)+x1*wz*(1.-wx)+x2*wz*wx+x3*(1.-wz)*wx;
@@ -350,17 +406,17 @@ void precondition(float *x)
   for(j=0; j<fwi->n; ++j) x[j] *= scaling;
 
   /* only print out when checking gradient and its precondition */
-  if(iproc==0 && pbdir->mode!=1){
+  if(iproc==0 && sim->mode!=1){
     FILE *fp=fopen("gradient_rho_preco","wb");
-    fwrite(x, pbdir->ng12*sizeof(float), 1, fp);
+    fwrite(x, sim->ng12*sizeof(float), 1, fp);
     fclose(fp);
 
     fp=fopen("gradient_vp_preco","wb");
-    fwrite(x+pbdir->ng12, pbdir->ng12*sizeof(float), 1, fp);
+    fwrite(x+sim->ng12, sim->ng12*sizeof(float), 1, fp);
     fclose(fp);
 
     fp=fopen("gradient_vs_preco","wb");
-    fwrite(x+2*pbdir->ng12, pbdir->ng12*sizeof(float), 1, fp);
+    fwrite(x+2*sim->ng12, sim->ng12*sizeof(float), 1, fp);
     fclose(fp);
 
   }

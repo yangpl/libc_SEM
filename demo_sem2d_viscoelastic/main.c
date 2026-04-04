@@ -12,34 +12,11 @@
   element method for three-dimensional seismic wave propagation,
   GJI 139 (3) 806-822
 */
-#include <mpi.h>
 #include <omp.h>
 #include "cstd.h"
 
 
 #define PI 3.14159265
-
-
-int iproc,nproc; //index of MPI process
-int mode; //mode=0, modeling; mode=1, FWI; mode=2, RTM; mode=3, source estimation; mode=4, gradient
-
-
-char *facqui;
-int freesurf;
-float *xi, *wi; // GLL points and weights
-float **dlag; // derivative of lagrange polynomial, stored in a 2D table
-
-float *topo;
-float *wlt; // source wavelet
-float **rho, **vp, **vs, **c11, **c13, **c33, **c44;
-float ****coord, ****Je, ****xi_z, ****xi_x, ****eta_z, ****eta_x;//Jacobian matrix and components for each elements
-float **Mz, **Mx, **Fg; //global mass matrix (stored as vector due to diagonal matrix) and source vector
-
-// input model defined on physical domain
-float xmin,xmax,zmin,zmax,fm,dt;
-float vp0, vs0,rho0;
-int nt,N,ne1,ne2,ng1,ng2,isz,isx;
-int npar;
 
 typedef struct {
     int nsrc, nrec;//number of sources and receivers on each processor
@@ -93,9 +70,22 @@ void lsq_init(int L_, float wmin, float wmax, float Q0, float *wl_, float *yl_);
 void lsq_lbfgs(int verb, float *yl_);
 void lsq_close();
 
+static void write_binary_grid(char *filename, float **field, int nz, int nx)
+{
+    FILE *fp;
+
+    fp = fopen(filename, "wb");
+    if (fp == NULL) err("failed to open %s", filename);
+    if (fwrite(field[0], nz*nx*sizeof(float), 1, fp) != 1) {
+        fclose(fp);
+        err("failed to write %s", filename);
+    }
+    fclose(fp);
+}
+
 int main (int argc, char **argv)
 {
-    int iproc,nproc; //index of MPI process
+    int iproc; //single-process demo
 
     float *xi, *wi; // GLL points and weights
     float **dlag; // derivative of lagrange polynomial, stored in a 2D table
@@ -120,6 +110,7 @@ int main (int argc, char **argv)
     FILE *fp;
     bool top=false;
     static float pi=3.14159265;
+    int output_it;
 
     // input model defined on physical domain
     float xmin=0;
@@ -139,11 +130,9 @@ int main (int argc, char **argv)
     int ng2=ne2*N+1; // global number of degree of freedom
     int isz=ng1/2; //source location for z-axis
     int isx=ng2/2; //source location for x-axis
+    output_it=(nt>20)? nt-20: nt-1;
 
-    MPI_Init(&argc,&argv);
-    MPI_Comm_rank(MPI_COMM_WORLD, &iproc);
-    MPI_Comm_size(MPI_COMM_WORLD, &nproc);
-
+    iproc=0;
     // N+1 points for Lagrange polynomial of degree N
     xi=alloc1float(N+1); // GLL points
     wi=alloc1float(N+1); // GLL weights
@@ -231,6 +220,7 @@ int main (int argc, char **argv)
     //memset(topo, 0, (ne2+1)*sizeof(float));
     if(iproc==0){ //output source wavelet on master process
 	fp=fopen("topo.txt","w");
+        if (fp == NULL) err("failed to open topo.txt");
 	for(ie2=0; ie2<=ne2; ie2++) {
 	    x0=ie2*(xmax-xmin)/ne2;
 	    z0=topo[ie2];
@@ -719,17 +709,7 @@ int main (int argc, char **argv)
             }
         }
 
-        if(iproc==0 && it==580){
-	    /*
-	      fp = fopen("uz.bin","wb");
-	      if (fp == NULL){ printf("Error! opening file"); exit(1);}
-	      fwrite(uz[0], ng1*ng2*sizeof(float), 1, fp);
-	      fclose(fp);
-	      fp = fopen("ux.bin","wb");
-	      if (fp == NULL){ printf("Error! opening file"); exit(1);}
-	      fwrite(ux[0], ng1*ng2*sizeof(float), 1, fp);
-	      fclose(fp);
-	    */
+        if(iproc==0 && it==output_it){
 	    int nnz,nnx;
 	    float dz,dx;
 	    float **field_fd;
@@ -739,14 +719,10 @@ int main (int argc, char **argv)
 	    field_fd=alloc2float(nnz, nnx);
 
 	    mesh_proj(false, coord, field_fd, uz, topo, xi, dz, dx, ng1, ng2, ne1, ne2, N, nnz, nnx);
-            fp = fopen("uz.bin","wb");
-            fwrite(field_fd[0], nnz*nnx*sizeof(float), 1, fp);
-            fclose(fp);
+            write_binary_grid("uz.bin", field_fd, nnz, nnx);
 
 	    mesh_proj(false, coord, field_fd, ux, topo, xi, dz, dx, ng1, ng2, ne1, ne2, N, nnz, nnx);
-            fp = fopen("ux.bin","wb");
-            fwrite(field_fd[0], nnz*nnx*sizeof(float), 1, fp);
-            fclose(fp);
+            write_binary_grid("ux.bin", field_fd, nnz, nnx);
 
 	    printf("FD grid size=%d x %d\n", nnz, nnx);
 	    printf("FD dz=%g  dx=%g\n", dz, dx);
@@ -798,6 +774,5 @@ int main (int argc, char **argv)
     free5float(memxx);
     free5float(memzx);
 
-    MPI_Finalize();
     return 0;
 }

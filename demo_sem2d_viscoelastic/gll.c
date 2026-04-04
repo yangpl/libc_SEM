@@ -109,6 +109,7 @@ void gll_init(int N, float *xi, float *wi)
 	wi[4]=0.431745381209863;
 	wi[5]=0.276826047361566;
 	wi[6]=0.0476190476190476;
+    } else {
+        err("unsupported GLL polynomial degree N=%d; supported values are 2..6", N);
     }
 }
-

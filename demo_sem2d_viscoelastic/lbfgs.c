@@ -63,8 +63,8 @@ void lbfgs_save(int n, float *x, float *g, float **sk, float **yk, lbfgs_optim *
     }else{
 	// otherwise erase oldest pair and save the new one by shift 
 	for(i=0; i < opt->npair-1; i++){
-	    memcpy(sk[i+1], sk[i], n*sizeof(float)); //sk[i+1]<--sk[i]
-	    memcpy(yk[i+1], yk[i], n*sizeof(float)); //yk[i+1]<--yk[i]
+	    memcpy(sk[i], sk[i+1], n*sizeof(float)); //sk[i]<--sk[i+1]
+	    memcpy(yk[i], yk[i+1], n*sizeof(float)); //yk[i]<--yk[i+1]
 	}
 	memcpy(sk[opt->npair-1], x, n*sizeof(float));
 	memcpy(yk[opt->npair-1], g, n*sizeof(float));
@@ -86,7 +86,7 @@ void lbfgs_descent(int n, float *g, float *d, float **sk, float **yk, lbfgs_opti
 /*< calculate search direction (two-loop recursion) >*/
 {
     int i, j;
-    float *rho, *q, *alpha, tmp0, tmp1, gamma, beta;
+    float *rho, *q, *alpha, tmp0, tmp1, gamma, beta, sty, yty;
 
     // safeguard
     tmp0=l2norm(n, sk[opt->kpair-1]);
@@ -107,16 +107,29 @@ void lbfgs_descent(int n, float *g, float *d, float **sk, float **yk, lbfgs_opti
     for(i=opt->kpair-1; i>=0; i--){
 	// calculate rho
 	tmp0=dotprod(n, yk[i], sk[i]);
+	if(tmp0 <= 1e-20f){
+	    flipsign(n, g, d);
+	    free1float(q);
+	    free1float(alpha);
+	    free1float(rho);
+	    return;
+	}
 	tmp1=dotprod(n, sk[i], q);
 	rho[i]=1./tmp0;
 	alpha[i]=rho[i]*tmp1;
 	for(j=0; j<n; j++) q[j] -= alpha[i]*yk[i][j];
     }
 
-    // tmp0=dotprod(n, yk[opt->kpair-1], sk[opt->kpair-1]); //same as 1./rho[opt->kpair-1]
-    tmp0=1./rho[opt->kpair-1];
-    tmp1=dotprod(n, yk[opt->kpair-1], yk[opt->kpair-1]);
-    gamma=tmp0/tmp1;     // initial Hessian=gamma* I
+    sty=1./rho[opt->kpair-1];
+    yty=dotprod(n, yk[opt->kpair-1], yk[opt->kpair-1]);
+    if(!(sty > 1e-20f && yty > 1e-20f)){
+	flipsign(n, g, d);
+	free1float(q);
+	free1float(alpha);
+	free1float(rho);
+	return;
+    }
+    gamma=sty/yty;     // initial Hessian=gamma* I
     for (j=0; j<n; j++)	d[j]=gamma*q[j];
 
     // second loop
@@ -209,10 +222,12 @@ void line_search(int n, //dimension of x
 {
     int i, j;
     float m1, m2, m3, fcost, fxx, alpha1=0., alpha2=0.;
-    float *xk;
+    float *xk, *gk;
 
     xk=alloc1float(n);  // allocate memory for store current x
+    gk=alloc1float(n);  // store gradient at current accepted x
     memcpy(xk, x, n*sizeof(float)); // store x at k-th iteration
+    memcpy(gk, g, n*sizeof(float));
     //m3=the slope of the function of alpha along search d
     m3=dotprod(n, g, d);
     m1=m3*opt->m1;
@@ -258,10 +273,15 @@ void line_search(int n, //dimension of x
 	
     if(i==opt->nls){//if we reach the maximum number of line searches
 	if(fcost < opt->fk) opt->flag=1;//fcost was decreased, accept it 
-	else opt->flag=2; //line search fails, exit
+	else{
+	    memcpy(x, xk, n*sizeof(float));
+	    memcpy(g, gk, n*sizeof(float));
+	    opt->flag=2; //line search fails, exit
+	}
     }
 
     free1float(xk);
+    free1float(gk);
 }
 
 

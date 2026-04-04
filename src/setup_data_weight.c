@@ -8,7 +8,7 @@
 #include "sem2d.h"
 #include "mpi_info.h"
 
-void setup_data_weight(acqui_t *acqui, pbdir_t *pbdir)
+void setup_data_weight(acq_t *acq, sim_t *sim)
 /*< set up data weighting used in RTM and FWI >*/
 {
   static float PI = 3.14159265;
@@ -27,21 +27,21 @@ void setup_data_weight(acqui_t *acqui, pbdir_t *pbdir)
   if(!(nxwdat = countparval("xwdat"))) err("must give xwdat =  vector");
   xwdat = alloc1float(nxwdat); getparfloat("xwdat",xwdat);
 
-  acqui->xweight = alloc1float(acqui->nrec);
-  acqui->wdat = alloc2float(pbdir->nt,acqui->nrec);
+  acq->xweight = alloc1float(acq->nrec);
+  acq->wdat = alloc2float(sim->nt,acq->nrec);
   is = 0;
-  for(ir = 0; ir<acqui->nrec; ir++){
+  for(ir = 0; ir<acq->nrec; ir++){
     //compute distance between source and receiver
-    d1 = acqui->s1[is]-acqui->r1[ir];
-    d2 = acqui->s2[is]-acqui->r2[ir];
-    //d3 = acqui->s3[is]-acqui->r3[ir];
+    d1 = acq->s1[is]-acq->r1[ir];
+    d2 = acq->s2[is]-acq->r2[ir];
+    //d3 = acq->s3[is]-acq->r3[ir];
     dist = sqrt(d1*d1+d2*d2);//offset
     s = dist/dxwdat;
     id = (int)s;
     s = s-id;//reduced coordinate between 0 and 1
     //linear interpolation +extrapolation of the last value if the table is not big enough
-    acqui->xweight[ir] = xwdat[MIN(id,nxwdat-1)]*(1.-s) + xwdat[MIN(id+1,nxwdat-1)]*s;
-    for(it = 0; it<pbdir->nt; it++) acqui->wdat[ir][it] = acqui->xweight[ir];
+    acq->xweight[ir] = xwdat[MIN(id,nxwdat-1)]*(1.-s) + xwdat[MIN(id+1,nxwdat-1)]*s;
+    for(it = 0; it<sim->nt; it++) acq->wdat[ir][it] = acq->xweight[ir];
   }
 
   //data muting parameters
@@ -57,10 +57,10 @@ void setup_data_weight(acqui_t *acqui, pbdir_t *pbdir)
     tmute1 = alloc1float(nxtmute);
     getparfloat("xmute1",xmute1);
     getparfloat("tmute1",tmute1);
-    for(ir = 0; ir<acqui->nrec; ir++){
-      d1 = acqui->s1[is]-acqui->r1[ir];
-      d2 = acqui->s2[is]-acqui->r2[ir];
-      //d3 = acqui->s3[is]-acqui->r3[ir];
+    for(ir = 0; ir<acq->nrec; ir++){
+      d1 = acq->s1[is]-acq->r1[ir];
+      d2 = acq->s2[is]-acq->r2[ir];
+      //d3 = acq->s3[is]-acq->r3[ir];
       dist = sqrt(d1*d1+d2*d2);//offset
       id = nxtmute-1;
       for(k = 0; k<nxtmute; k++){
@@ -75,15 +75,15 @@ void setup_data_weight(acqui_t *acqui, pbdir_t *pbdir)
 	tmute = tmute1[id]*(1.-s)+tmute1[id+1]*s;//mute time
       }
 
-      itmute = MIN(MAX(0,NINT(tmute/pbdir->dt)),pbdir->nt-1);//index of mute time
+      itmute = MIN(MAX(0,NINT(tmute/sim->dt)),sim->nt-1);//index of mute time
       itstart = MAX(0,itmute-ntaper);
-      if(itmute == pbdir->nt-1) itstart = pbdir->nt-1;
+      if(itmute == sim->nt-1) itstart = sim->nt-1;
       ntaper_true = itmute-itstart;//true ntaper
-      for(it = 0; it<itstart; it++) acqui->wdat[ir][it] = 0.;//apply front mute
+      for(it = 0; it<itstart; it++) acq->wdat[ir][it] = 0.;//apply front mute
       k = ntaper_true;
       for(it = itstart; it <= itmute; it++){
 	s = 0.5*(1.+cos(k*PI/ntaper_true));
-	acqui->wdat[ir][it] *= s;//apply the taper
+	acq->wdat[ir][it] *= s;//apply the taper
 	k--;
       }
     }
@@ -99,10 +99,10 @@ void setup_data_weight(acqui_t *acqui, pbdir_t *pbdir)
     tmute2 = alloc1float(nxtmute);
     getparfloat("xmute2",xmute2);
     getparfloat("tmute2",tmute2);
-    for(ir = 0; ir<acqui->nrec; ir++){
-      d1 = acqui->s1[is]-acqui->r1[ir];
-      d2 = acqui->s2[is]-acqui->r2[ir];
-      //d3 = acqui->s3[is]-acqui->r3[ir];
+    for(ir = 0; ir<acq->nrec; ir++){
+      d1 = acq->s1[is]-acq->r1[ir];
+      d2 = acq->s2[is]-acq->r2[ir];
+      //d3 = acq->s3[is]-acq->r3[ir];
       dist = sqrt(d1*d1+d2*d2);//offset
       id = nxtmute-1;
       for(k = 0; k<nxtmute; k++){
@@ -117,16 +117,16 @@ void setup_data_weight(acqui_t *acqui, pbdir_t *pbdir)
 	tmute = tmute2[id]*(1.-s)+tmute2[id+1]*s;//mute time
       }
 
-      itmute = MIN(MAX(0,NINT(tmute/pbdir->dt)),pbdir->nt-1);//index of mute time
-      itend = MIN(pbdir->nt-1,itmute+ntaper);
+      itmute = MIN(MAX(0,NINT(tmute/sim->dt)),sim->nt-1);//index of mute time
+      itend = MIN(sim->nt-1,itmute+ntaper);
       ntaper_true = itend-itmute;//true ntaper
       k = 1;
       for(it = itmute; it<itend; it++){
 	s = 0.5*(1.+cos(k*PI/ntaper_true));
-	acqui->wdat[ir][it] *= s;//apply the taper
+	acq->wdat[ir][it] *= s;//apply the taper
 	k++;
       }
-      for(it = itend; it<pbdir->nt; it++) acqui->wdat[ir][it] = 0.;//tail mute
+      for(it = itend; it<sim->nt; it++) acq->wdat[ir][it] = 0.;//tail mute
     }
     free1float(xmute2);
     free1float(tmute2);
@@ -134,7 +134,7 @@ void setup_data_weight(acqui_t *acqui, pbdir_t *pbdir)
 
   if(iproc == 0){
     FILE *fp = fopen("data_weights.bin","wb");
-    fwrite(acqui->wdat[0],pbdir->nt*acqui->nrec*sizeof(float),1,fp);
+    fwrite(acq->wdat[0],sim->nt*acq->nrec*sizeof(float),1,fp);
     fclose(fp);
   }
 

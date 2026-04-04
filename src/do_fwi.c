@@ -5,23 +5,34 @@
 */
 #include <mpi.h>
 #include "cstd.h"
-#include "lbfgs.h"
+#include "opt.h"
 #include "sem2d.h"
 #include "mpi_info.h"
 
-void do_fwi(pbdir_t *pbdir, acqui_t *acqui)
+void invert_source(acq_t *acq, sim_t *sim);
+
+void fg_fwi_init(acq_t *acq_, sim_t *sim_, fwi_t *fwi_);
+void fg_fwi_close();
+float fg_fwi(float *x, float *g);
+void precondition(float *x);
+
+void log_exp_scaling(int flag, int n, float *x, float *y);
+
+
+void do_fwi(sim_t *sim, acq_t *acq)
 /*< perform FWI using l-BFGS optimization >*/
 {
   int iter,offset,i,j;
   float fcost;
-  lbfgs_t *opt; //pointer for lbfgs_t parameters
+  opt_t *opt; //pointer for opt_t parameters
+  fwi_t *fwi;
   FILE *fp = NULL;
 
   fwi = (fwi_t *) malloc(sizeof(fwi_t));
-  opt = (lbfgs_t *) malloc(sizeof(lbfgs_t));
+  opt = (opt_t *) malloc(sizeof(opt_t));
 
   if(!getparint("niter", &opt->niter)) opt->niter = 50;//maximum number of iterations
-  if(!getparint("nls", &opt->nls)) opt->nls = 20;//maximum number of line searches
+  if(!getparint("nls", &opt->nls)) opt->nls = 5;//maximum number of line searches
   if(!getparfloat("tol", &opt->tol)) opt->tol = 1e-8;//convergence tolerance 
   if(!getparint("npair", &opt->npair)) opt->npair = 5; //l-BFGS memory length
   if(!getparfloat("c1", &opt->c1)) opt->c1 = 1e-4; //Nocedal value for Wolfe condition
@@ -46,7 +57,7 @@ void do_fwi(pbdir_t *pbdir, acqui_t *acqui)
     getparfloat("maxpar",fwi->maxpar);
   }
 
-  fwi->n = pbdir->ng12*fwi->npar;
+  fwi->n = sim->ng12*fwi->npar;
   opt->x = alloc1float(fwi->n);
   opt->g = alloc1float(fwi->n);
   opt->d = alloc1float(fwi->n);
@@ -56,36 +67,36 @@ void do_fwi(pbdir_t *pbdir, acqui_t *acqui)
     opt->xmin = alloc1float(fwi->n);
     opt->xmax = alloc1float(fwi->n);
     for(i = 0; i<fwi->npar; i++){
-      offset = i*pbdir->ng12;
-      for(j = 0; j<pbdir->ng12; j++){
+      offset = i*sim->ng12;
+      for(j = 0; j<sim->ng12; j++){
 	opt->xmin[j+offset] = logf(fwi->minpar[i]);
 	opt->xmax[j+offset] = logf(fwi->maxpar[i]);
       }
     }
   }
 
-  if(pbdir->mode == 3) {//invert for source wavelet
-    invert_source(acqui, pbdir);
-  }else if(pbdir->mode == 1||pbdir->mode == 4) {//FWI or simply output FWI gradient
-    fg_fwi_init(acqui, pbdir, fwi);
+  if(sim->mode == 3) {//invert for source wavelet
+    invert_source(acq, sim);
+  }else if(sim->mode == 1||sim->mode == 4) {//FWI or simply output FWI gradient
+    fg_fwi_init(acq, sim, fwi);
     //copy vs into x to avoid empty x to overwrite rho, vp and vs
     for(i = 0, offset=0; i<fwi->npar; i++){
       if(fwi->idxpar[i] == 0) {//parameter index=0, rho
-	log_exp_scaling(1, pbdir->ng12, &pbdir->rho[0][0], opt->x+offset);
-	offset += pbdir->ng12;
+	log_exp_scaling(1, sim->ng12, &sim->rho[0][0], opt->x+offset);
+	offset += sim->ng12;
       } else if(fwi->idxpar[i] == 1) {//parameter index=1, vp
-	log_exp_scaling(1, pbdir->ng12, &pbdir->vp[0][0], opt->x+offset);
-	offset += pbdir->ng12;
+	log_exp_scaling(1, sim->ng12, &sim->vp[0][0], opt->x+offset);
+	offset += sim->ng12;
       } else if(fwi->idxpar[i] == 2) {//parameter index=2, vs
-	log_exp_scaling(1, pbdir->ng12, &pbdir->vs[0][0], opt->x+offset);
-	offset += pbdir->ng12;
+	log_exp_scaling(1, sim->ng12, &sim->vs[0][0], opt->x+offset);
+	offset += sim->ng12;
       }
     }
     fcost = fg_fwi(opt->x, opt->g);
     if(opt->preco) precondition(opt->g);
   }
 
-  if(pbdir->mode == 1){//FWI
+  if(sim->mode == 1){//FWI
     //initialize all counters
     opt->f0 = opt->fk = fcost;
     opt->igrad = 0;
