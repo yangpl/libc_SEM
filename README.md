@@ -95,7 +95,6 @@ Current status:
 - forward modeling is implemented
 - FWI (`mode=1`) is implemented
 - gradient-only evaluation (`mode=4`) is implemented through `do_fwi()`
-- RTM and LSRTM are no longer part of the main solver workflow in this checkout
 
 ## Input Files
 
