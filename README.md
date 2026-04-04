@@ -55,7 +55,7 @@ The main driver is [`src/main.c`](./src/main.c). Its flow is:
 3. load wavelet, topography, and FD-grid model files
 4. read one source gather per MPI rank from the acquisition file
 5. build the SEM mesh and project `rho`, `vp`, and `vs` from the FD grid to the SEM grid
-6. dispatch to forward modeling, RTM, LSRTM, or FWI-related code depending on `mode`
+6. dispatch to forward modeling or FWI-related code depending on `mode`
 
 Important implementation files:
 
@@ -68,28 +68,23 @@ Important implementation files:
 
 ## Actual Mode Behavior In This Checkout
 
-The runtime banner and some comments describe the intended modes as:
+The active modes in [`src/main.c`](./src/main.c) are:
 
 - `0`: forward modeling
 - `1`: FWI for medium parameters
-- `2`: RTM
-- `3`: source inversion
 - `4`: output FWI gradient
 
-The actual dispatch in [`src/main.c`](./src/main.c) is different:
+The current dispatch is:
 
 - `mode=0` calls `do_modeling()`
-- `mode=2` calls `do_rtm()`
-- `mode=3` calls `do_lsrtm()`
-- every other value, including `1` and `4`, calls `do_fwi()`
+- `mode=1` and `mode=4` call `do_fwi()`
 
-Current status of those paths:
+Current status:
 
 - forward modeling is implemented
 - FWI (`mode=1`) is implemented
 - gradient-only evaluation (`mode=4`) is implemented through `do_fwi()`
-- RTM and LSRTM stubs exist but [`src/do_rtm.c`](./src/do_rtm.c) and [`src/do_lsrtm.c`](./src/do_lsrtm.c) are empty
-- a source inversion routine exists in [`src/invert_source.c`](./src/invert_source.c), but it is not reachable from `main.c` in the current checkout because `mode=3` is dispatched to the empty LSRTM stub instead
+- RTM and LSRTM are no longer part of the main solver workflow in this checkout
 
 ## Input Files
 
@@ -263,7 +258,6 @@ python3 visualize_result.py
 
 ## Limitations And Mismatches
 
-- `mode=2` and `mode=3` dispatch to empty RTM/LSRTM stubs
 - source inversion code exists but is not wired into `main.c`
 - `do_fwi()` requires `idxpar` even for `mode=4`
 - observed data are read from rank-named binary files in the working directory
