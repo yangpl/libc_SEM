@@ -12,17 +12,13 @@
 int iproc, nproc, ierr;
 
 void do_modeling(sim_t *sim, acq_t *acq);
-void do_rtm(sim_t *sim, acq_t *acq);
 void do_fwi(sim_t *sim, acq_t *acq);
-void do_lsrtm(sim_t *sim, acq_t *acq);
 
 void sim_init(acq_t *acq, sim_t *sim);
 void sim_close(sim_t *sim);
 
-
 void acq_init(acq_t *acq, sim_t *sim);
 void acq_close(acq_t *acq, sim_t *sim);
-
 
 void mesh_init(acq_t *acq, sim_t *sim);
 void mesh_proj(acq_t *acq, sim_t *sim, int fd2sem, float **field_fd, float **field_sem);
@@ -65,8 +61,6 @@ int main(int argc, char **argv)
     
     //====================do the job here========================
     if(sim->mode == 0) do_modeling(sim, acq); //mode = 0
-    else if(sim->mode == 2) do_rtm(sim, acq); //mode = 2
-    else if(sim->mode == 3) do_lsrtm(sim, acq); //mode = 3
     else do_fwi(sim, acq);//mode = 1,4
 
     ierr = MPI_Barrier(MPI_COMM_WORLD);
