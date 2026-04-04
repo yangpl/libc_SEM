@@ -28,10 +28,21 @@ make -C src
 
 The executable is written to `bin/sem2d`.
 
+You can also build with CMake from the repository root:
+
+```bash
+cmake -S . -B build -DCMAKE_C_COMPILER=mpicc
+cmake --build build -j
+```
+
+This also writes the executable to `bin/sem2d`.
+
 Notes:
 
 - [`src/Makefile`](./src/Makefile) links with `-lfftw3 -lm -lmpi -fopenmp`.
 - `make` runs `clean` first and removes `*.o` files and everything under `bin/`.
+- The provided [`CMakeLists.txt`](./CMakeLists.txt) builds the same main solver from `src/*.c` and links MPI, FFTW3, OpenMP, and `libm`.
+- If CMake does not detect MPI automatically, configure with an MPI wrapper compiler such as `-DCMAKE_C_COMPILER=mpicc`.
 
 ## Repository Layout
 
