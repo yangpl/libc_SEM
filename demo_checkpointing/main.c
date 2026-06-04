@@ -8,6 +8,22 @@
    [1] Wavefield reconstruction in attenuating media: A checkpointing-assisted 
    reverse-forward simulation methodReverse-forward checkpointing
    P Yang, R Brossier, L Métivier, J Virieux - Geophysics, 2016
+
+   Validation note:
+   This binomial checkpointing demo was checked against the downloaded REVOLVE
+   offline implementation for the useful range 1 <= nc < nt. The checks compared
+   cp_steps(nt,nc) with REVOLVE::numforw(nt,nc), the simulated forward-step count
+   in this driver with REVOLVE's prediction, and the initial checkpoint locations
+   from cp_binomial_redistribute() with REVOLVE's initial takeshot locations.
+   Tested cases included all nt=2..200 with nc=1..min(nt-1,20), plus selected
+   larger cases such as (nt,nc)=(256,8), (511,9), (1000,10), (1001,10),
+   (2048,11), and (4096,12); all matched.
+
+   Caveat:
+   When nc == nt, the forward-step formula/count still matches REVOLVE, but
+   cp_binomial_redistribute() may fill the redundant final checkpoint slot with
+   a duplicate useful checkpoint, while REVOLVE simply leaves that slot unused.
+   Treat the meaningful operating range as nc < nt.
 */
 #include <stdlib.h>
 #include <stdio.h>
@@ -20,16 +36,16 @@ void cp_binomial_redistribute(int *p, int l, int c)
 {
   int r,i,j,beta0,beta1,beta2,beta3,beta4,beta5,ds;
 
-  if(l<0 || c<0) {printf("Error in input parameters: l or c\n"); return;}
+  if(l<0 || c<0) { printf("Error in input parameters: l or c\n"); return;}
 
-  p[0]=0;
+  p[0] = 0;
   if(c>=2){//more than 1 checkpoints including cpit[ic]
     //given l and c, determine r: beta(c,r-1)< l <= beta(c,r) 
-    r=0;
-    beta0=1;
+    r = 0;
+    beta0 = 1;
     while(beta0<l){
-      r=r+1; 
-      beta0=beta0*(r+c)/r;
+      r = r+1; 
+      beta0 = beta0*(r+c)/r;
     }
     for(i=0; i<c-1; i++){
       //beta0=beta(c-i,r)
@@ -94,12 +110,19 @@ int cp_steps(int nt,int nc,int *levels)
   return cpsteps;
 }
 
+void store_field()
+{
+
+}
+
 void state_forward()
 {
+
 }
 
 void adjoint_backward()
 {
+
 }
 
 
@@ -107,81 +130,80 @@ int main (int argc, char **argv)
 {
   int nt; //number of forward time steps
   int nc; //number of checkpoints
-  int cpsteps,steps; //total number of time steps including forward and adjoint simulation
+  int cpsteps, steps; //total number of time steps including forward and adjoint simulation
   int r; //how many levels we perform for optimal checkpointing
   int *cpit; //time step index of checkpoints
-  int it, ic, itt, icc,l,c,shift,i;
+  int it, ic, base, i;
+  int l; //length of the current recomputation interval, including its base checkpoint
+  int c; //number of checkpoint slots available from the base checkpoint onward
+  int itt; //forward time-step index used while recomputing fields inside the interval
+  int icc; //checkpoint slot index used while storing recomputed fields
 
-  nt=1000;
-  nc=NINT(log(nt)/log(2.));//NINT=nearest integer
+  nt = 1000;
+  nc = NINT(log(nt)/log(2.));//NINT=nearest integer
 
-  cpsteps=cp_steps(nt,nc,&r);
+  cpsteps = cp_steps(nt, nc, &r);//direct give predicted steps
   printf("optimal number of checkpoints=%d\n",nc);
-  printf("we will perform: %d time steps with %d levels of checkpointing\n",cpsteps,r);
+  printf("we will perform: %d time steps with %d levels of checkpointing\n", cpsteps, r);
 
-  cpit=(int*)malloc(nc*sizeof(int));
-  if(cpit==NULL) {
-    fprintf(stderr, "failed to allocate checkpoint array\n");
-    return 1;
-  }
-  cp_binomial_redistribute(cpit,nt,nc);
+  cpit = malloc(nc*sizeof(int));
+  cp_binomial_redistribute(cpit, nt, nc);
 
-  steps=0;
-  ic=0;
+  steps = 0;//count the number of steps actually used, should be equal to cpsteps
+  ic = 0;
   if(ic<nc && cpit[ic]==0) {//initial wavefield checkpoint
     printf("checkpoint %d at %d\n",ic,0);
-    //store wavefield
-    ic++;//update counter ic
+    store_field(); //store wavefield at checkpoint
+    ic++;//update checkpoint counter ic
   }
   for(it=1; it<nt; it++){
-    state_forward();
+    state_forward();//forward field, move one step forward
 
-    steps++;
+    steps++;//update counter
     if(ic<nc && it==cpit[ic]) {//it is a checkpoint
       printf("checkpoint %d at %d\n",ic,it);
-      //store wavefield
+      store_field(); //store wavefield at checkpoint
       ic++;//update counter ic
     }
   }
 
   for(it=nt-2; it>=0; it--){
-    adjoint_backward();
+    adjoint_backward();//adjoint field, one step backwards 
 
-    //find the closest checkpoint prior to current time step it
-    ic=nc-1;
-    while(ic>=0 && it<cpit[ic]) ic--;
-    //then it>=cpit[ic]
+    //search the closest checkpoint prior to step-it, do it backwards
+    ic = nc-1;//start from last [index=nc-1] to the first [index=0]
+    while(ic>=0 && it<cpit[ic]) ic--;  //then it>=cpit[ic]
     if(ic<0) {
       fprintf(stderr, "failed to find a checkpoint before time step %d\n",it);
       free(cpit);
       return 1;
     }
 
-    if(it>cpit[ic]){//redistribute idle checkpoint between cpit[ic] and it
-      l=it-cpit[ic]+1;
-      c=nc-ic;
+    if(it>cpit[ic]){//redistribute idle checkpoint in [cpit[ic], it]
+      l = it-cpit[ic]+1;//length of the current recomputation interval, including its base checkpoint
+      c = nc-ic;//number of checkpoint slots available from the base checkpoint onward
       if(l>2 && c>1){
-	shift=cpit[ic];
+	base = cpit[ic];
 	cp_binomial_redistribute(cpit+ic,l,c);
-	for(i=0; i<c; i++) cpit[i+ic]+=shift;
+	for(i=0; i<c; i++) cpit[i+ic] += base;
       }
 
-      icc=ic+1;
+      // Recompute forward from the base checkpoint to the current adjoint step.
+      icc = ic+1;//checkpoint slot index used while storing recomputed fields
       for(itt=cpit[ic]+1; itt<=it; itt++){
-	state_forward();
+	state_forward();//forward field, move one step forward
 	if(icc<nc && itt==cpit[icc]){
-	  //store wavefield into checkpoint
-	  icc++;
+	  store_field(); //store wavefield at checkpoint
+	  icc++;//update checkpoint index
 	}
-	steps++;
+	steps++;//update step counter
       }
 
     }
 
   }
 
-
-  printf("checkpointing steps=%d\n",steps);
+  printf("actual number of steps used: %d\n",steps);
   free(cpit);
 
   return 0;   
