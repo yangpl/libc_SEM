@@ -9,7 +9,11 @@
    reverse-forward simulation methodReverse-forward checkpointing
    P Yang, R Brossier, L Métivier, J Virieux - Geophysics, 2016
 */
-#include "cstd.h"
+#include <stdlib.h>
+#include <stdio.h>
+#include <math.h>
+
+#define NINT(x) ((int)((x)>0.0?(x)+0.5:(x)-0.5))
 
 void cp_binomial_redistribute(int *p, int l, int c)
 /*< checkpointing positioning based on reference [3] >*/
@@ -90,6 +94,15 @@ int cp_steps(int nt,int nc,int *levels)
   return cpsteps;
 }
 
+void state_forward()
+{
+}
+
+void adjoint_backward()
+{
+}
+
+
 int main (int argc, char **argv)
 {
   int nt; //number of forward time steps
@@ -107,24 +120,42 @@ int main (int argc, char **argv)
   printf("we will perform: %d time steps with %d levels of checkpointing\n",cpsteps,r);
 
   cpit=(int*)malloc(nc*sizeof(int));
+  if(cpit==NULL) {
+    fprintf(stderr, "failed to allocate checkpoint array\n");
+    return 1;
+  }
   cp_binomial_redistribute(cpit,nt,nc);
 
   steps=0;
   ic=0;
-  for(it=0; it<nt; it++){
-    if(it==cpit[ic]) {//it is a checkpoint
+  if(ic<nc && cpit[ic]==0) {//initial wavefield checkpoint
+    printf("checkpoint %d at %d\n",ic,0);
+    //store wavefield
+    ic++;//update counter ic
+  }
+  for(it=1; it<nt; it++){
+    state_forward();
+
+    steps++;
+    if(ic<nc && it==cpit[ic]) {//it is a checkpoint
       printf("checkpoint %d at %d\n",ic,it);
       //store wavefield
       ic++;//update counter ic
     }
-    steps++;
   }
 
   for(it=nt-2; it>=0; it--){
+    adjoint_backward();
+
     //find the closest checkpoint prior to current time step it
     ic=nc-1;
     while(ic>=0 && it<cpit[ic]) ic--;
     //then it>=cpit[ic]
+    if(ic<0) {
+      fprintf(stderr, "failed to find a checkpoint before time step %d\n",it);
+      free(cpit);
+      return 1;
+    }
 
     if(it>cpit[ic]){//redistribute idle checkpoint between cpit[ic] and it
       l=it-cpit[ic]+1;
@@ -137,7 +168,8 @@ int main (int argc, char **argv)
 
       icc=ic+1;
       for(itt=cpit[ic]+1; itt<=it; itt++){
-	if(itt==cpit[icc]){
+	state_forward();
+	if(icc<nc && itt==cpit[icc]){
 	  //store wavefield into checkpoint
 	  icc++;
 	}
