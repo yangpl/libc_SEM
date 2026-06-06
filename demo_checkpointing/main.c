@@ -4,11 +4,6 @@
    Homepage: https://yangpl.wordpress.com
    E-mail: ypl.2100@gmail.com  
 
-   Reference: 
-   [1] Wavefield reconstruction in attenuating media: A checkpointing-assisted 
-   reverse-forward simulation methodReverse-forward checkpointing
-   P Yang, R Brossier, L Métivier, J Virieux - Geophysics, 2016
-
    Validation note:
    This binomial checkpointing demo was checked against the downloaded REVOLVE
    offline implementation for the useful range 1 <= nc < nt. The checks compared
@@ -39,7 +34,7 @@ void cp_binomial_redistribute(int *p, int l, int c)
   if(l<0 || c<0) { printf("Error in input parameters: l or c\n"); return;}
 
   p[0] = 0;
-  if(c>=2){//more than 1 checkpoints including cpit[ic]
+  if(c>=2){//more than 1 checkpoints including cp[ic]
     //given l and c, determine r: beta(c,r-1)< l <= beta(c,r) 
     r = 0;
     beta0 = 1;
@@ -133,29 +128,26 @@ void adjoint_backward()
 
 int main (int argc, char **argv)
 {
-  int nt; //number of forward time steps
-  int nc; //number of checkpoints
   int steps; //total number of time steps including forward and adjoint simulation
   int r; //how many levels we perform for optimal checkpointing
-  int *cpit; //time step index of checkpoints
   int it, jt, ic, jc, base;
   int l; //length of the current recomputation interval, including its base checkpoint
   int c; //number of checkpoint slots available from the base checkpoint onward
 
-
-  nt = 1000;
-  nc = NINT(log(nt)/log(2.));//NINT=nearest integer
+  int nt = 1000;//total number of steps in forward simulation
+  int nc = NINT(log(nt)/log(2.));//NINT=nearest integer, number of checkpoints used
 
   steps = cp_steps(nt, nc, &r);//direct give predicted number of steps
-  printf("optimal number of checkpoints=%d\n",nc);
-  printf("we will perform: %d time steps with %d levels of checkpointing\n", steps, r);
+  printf("nt=%d\n", nt);
+  printf("optimal number of checkpoints nc=%d\n",nc);
+  printf("it requires: %d time steps with %d levels of checkpointing\n", steps, r);
 
-  cpit = malloc(nc*sizeof(int));
-  cp_binomial_redistribute(cpit, nt, nc);
+  int *cp = malloc(nc*sizeof(int)); //time step index of checkpoints
+  cp_binomial_redistribute(cp, nt, nc);
 
   steps = 0;//count the number of steps actually used, should be equal to cpsteps
   ic = 0;
-  if(ic<nc && cpit[ic]==0) {//initial wavefield checkpoint
+  if(ic<nc && cp[ic]==0) {//initial wavefield checkpoint
     printf("checkpoint %d at %d\n",ic,0);
     state_store(); //store wavefield at checkpoint
     ic++;//update checkpoint counter ic
@@ -164,52 +156,52 @@ int main (int argc, char **argv)
     state_forward();//forward field, move one step forward
 
     steps++;//update counter
-    if(ic<nc && it==cpit[ic]) {//it is a checkpoint
+    if(ic<nc && it==cp[ic]) {//it is a checkpoint
       printf("checkpoint %d at %d\n",ic,it);
       state_store(); //store wavefield at checkpoint
       ic++;//update counter ic
     }
-  }
+  }//end for it
 
   for(it=nt-2; it>=0; it--){
     adjoint_backward();//adjoint field, one step backwards 
 
     //search the closest checkpoint prior to step-it, do it backwards
     ic = nc-1;//start from last [index=nc-1] to the first [index=0]
-    while(ic>=0 && it<cpit[ic]) ic--;  //then it>=cpit[ic]
+    while(ic>=0 && it<cp[ic]) ic--;  //then it>=cp[ic]
     if(ic<0) {
       fprintf(stderr, "failed to find a checkpoint before time step %d\n",it);
-      free(cpit);
+      free(cp);
       return 1;
-    }
+    }//end if
 
-    if(it>cpit[ic]){//redistribute idle checkpoint in [cpit[ic], it]
-      state_restore();// Restore the field from cpit[ic] before recomputing when the adjoint step is beyond that checkpoint.
-      l = it-cpit[ic]+1;//length of the current recomputation interval, including its base checkpoint
+    if(it>cp[ic]){//redistribute idle checkpoint in [cp[ic], it]
+      state_restore();// Restore the field from cp[ic] before recomputing when the adjoint step is beyond that checkpoint.
+      l = it-cp[ic]+1;//length of the current recomputation interval, including its base checkpoint
       c = nc-ic;//number of checkpoint slots available from the base checkpoint onward
       if(l>2 && c>1){
-	base = cpit[ic];
-	cp_binomial_redistribute(&cpit[ic], l, c);
-	for(jc=0; jc<c; jc++) cpit[jc+ic] += base;
+	base = cp[ic];
+	cp_binomial_redistribute(&cp[ic], l, c);
+	for(jc=0; jc<c; jc++) cp[jc+ic] += base;
       }
 
       // Recompute forward from the base checkpoint to the current adjoint step.
       jc = ic+1;//checkpoint slot index used while storing recomputed fields
-      for(jt=cpit[ic]+1; jt<=it; jt++){
+      for(jt=cp[ic]+1; jt<=it; jt++){
 	state_forward();//forward field, move one step forward
-	if(jc<nc && jt==cpit[jc]){
+	if(jc<nc && jt==cp[jc]){
 	  state_store(); //store wavefield at checkpoint
 	  jc++;//update checkpoint index
 	}
 	steps++;//update step counter
-      }
+      }//end if jt
 
-    }
+    }//end if it
 
-  }
+  }//end for it
 
   printf("actual number of steps used: %d\n",steps);//should be the same as prediction
-  free(cpit);
+  free(cp);
 
   return 0;   
 }
