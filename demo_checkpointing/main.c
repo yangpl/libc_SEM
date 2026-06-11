@@ -128,14 +128,23 @@ void adjoint_backward()
 
 int main (int argc, char **argv)
 {
-  int steps; //total number of time steps including forward and adjoint simulation
+  int steps; //REVOLVE-style forward and recomputed-forward steps
+  int forward_steps; //forward/recomputed forward operator applications counted by this demo
+  int reverse_steps; //adjoint operator applications
   int r; //how many levels we perform for optimal checkpointing
-  int it, jt, ic, jc, base;
+  int ia, it, jt, ic, jc, base;
   int l; //length of the current recomputation interval, including its base checkpoint
   int c; //number of checkpoint slots available from the base checkpoint onward
 
   int nt = 1000;//total number of steps in forward simulation
-  int nc = NINT(log(nt)/log(2.));//NINT=nearest integer, number of checkpoints used
+  int nc = 10;// NINT(log(nt)/log(2.));//NINT=nearest integer, number of checkpoints used
+
+  for (ia = 1; ia < argc; ia++) {
+    if (sscanf(argv[ia], "nt=%d", &nt) == 1) continue;
+    if (sscanf(argv[ia], "nc=%d", &nc) == 1) continue;
+    fprintf(stderr, "unknown argument: %s\n", argv[ia]);
+    return 1;
+  }
 
   steps = cp_steps(nt, nc, &r);//direct give predicted number of steps
   printf("nt=%d\n", nt);
@@ -145,7 +154,8 @@ int main (int argc, char **argv)
   int *cp = malloc(nc*sizeof(int)); //time step index of checkpoints
   cp_binomial_redistribute(cp, nt, nc);
 
-  steps = 0;//count the number of steps actually used, should be equal to cpsteps
+  steps = 0;//count forward steps actually used, should be equal to cpsteps
+  reverse_steps = 0;
   ic = 0;
   if(ic<nc && cp[ic]==0) {//initial wavefield checkpoint
     printf("checkpoint %d at %d\n",ic,0);
@@ -154,10 +164,10 @@ int main (int argc, char **argv)
   }
   for(it=1; it<nt; it++){
     state_forward();//forward field, move one step forward
-
     steps++;//update counter
+    
     if(ic<nc && it==cp[ic]) {//it is a checkpoint
-      printf("checkpoint %d at %d\n",ic,it);
+      printf("checkpoint %d at %d\n", ic, it);
       state_store(); //store wavefield at checkpoint
       ic++;//update counter ic
     }
@@ -165,6 +175,7 @@ int main (int argc, char **argv)
 
   for(it=nt-2; it>=0; it--){
     adjoint_backward();//adjoint field, one step backwards 
+    reverse_steps++;
 
     //search the closest checkpoint prior to step-it, do it backwards
     ic = nc-1;//start from last [index=nc-1] to the first [index=0]
@@ -189,18 +200,23 @@ int main (int argc, char **argv)
       jc = ic+1;//checkpoint slot index used while storing recomputed fields
       for(jt=cp[ic]+1; jt<=it; jt++){
 	state_forward();//forward field, move one step forward
+	steps++;//update step counter
+	
 	if(jc<nc && jt==cp[jc]){
 	  state_store(); //store wavefield at checkpoint
 	  jc++;//update checkpoint index
 	}
-	steps++;//update step counter
       }//end if jt
 
     }//end if it
 
   }//end for it
 
-  printf("actual number of steps used: %d\n",steps);//should be the same as prediction
+  forward_steps = steps;
+
+  printf("actual forward steps used: %d\n", forward_steps);//should be the same as prediction
+  printf("actual reverse steps in this demo convention: %d\n", reverse_steps);
+  printf("actual total in this demo convention: %d\n", forward_steps + reverse_steps);
   free(cp);
 
   return 0;   
