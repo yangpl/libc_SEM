@@ -17,7 +17,44 @@
 #include "sem2d.h"
 #include "mpi_info.h"
 
-void do_modeling(pbdir_t *pbdir, acqui_t *acqui)
+
+//==================================================================
+void mesh_init(acq_t *acq, sim_t *sim);
+void mesh_valence_init(sim_t *sim);
+void mesh_proj(acq_t *acq, sim_t *sim, int fd2sem, float **field_fd, float **field_sem);
+void save_wavefield(sim_t *sim, char *filename, float **uz, float **ux);
+
+void extract_wavefield(acq_t *acq, sim_t *sim, int it);
+
+//==================================================================
+void mass_matrix_init(sim_t *sim);
+void mass_matrix_inverse();
+void mass_matrix_abc(sim_t *sim);
+void apply_abc(sim_t *sim, int adj);
+
+
+//==================================================================
+void examine_dt_dx(acq_t *acq, sim_t *sim);
+
+//==================================================================
+void timestepping_init(sim_t *sim, int adj);
+void timestepping_close(sim_t *sim, int adj);
+void timestepping_prediction(sim_t *sim, int it, int adj);
+void timestepping_resolution(sim_t *sim, int it, int adj);
+void timestepping_correction(sim_t *sim, int it, int adj);
+void add_source(acq_t *acq, sim_t *sim, int it);
+
+//==================================================================
+void computing_box_init(acq_t *acq, sim_t *sim, int adj);
+void computing_box_close(sim_t *sim, int adj);
+
+void setup_rho_cij(sim_t *sim);
+
+void write_data(acq_t *acq, sim_t *sim);
+
+
+
+void do_modeling(sim_t *sim, acq_t *acq)
 /*< perform forward modeling using SEM >*/
 {
   int it, adj;
@@ -25,54 +62,54 @@ void do_modeling(pbdir_t *pbdir, acqui_t *acqui)
   FILE *fp;
 
 
-  if(pbdir->idat_vz == 1) {
-    pbdir->dcal_vz = alloc2float(pbdir->nt, acqui->nrec);
-    memset(pbdir->dcal_vz[0], 0, pbdir->nt*acqui->nrec*sizeof(float));
+  if(sim->idat_vz == 1) {
+    sim->dcal_vz = alloc2float(sim->nt, acq->nrec);
+    memset(sim->dcal_vz[0], 0, sim->nt*acq->nrec*sizeof(float));
   }
-  if(pbdir->idat_vx == 1) {
-    pbdir->dcal_vx = alloc2float(pbdir->nt, acqui->nrec);
-    memset(pbdir->dcal_vx[0], 0, pbdir->nt*acqui->nrec*sizeof(float));
+  if(sim->idat_vx == 1) {
+    sim->dcal_vx = alloc2float(sim->nt, acq->nrec);
+    memset(sim->dcal_vx[0], 0, sim->nt*acq->nrec*sizeof(float));
   }
   adj = 0;
-  timestepping_init(pbdir, adj);
-  setup_rho_cij(pbdir);
-  examine_dt_dx(pbdir);
-  computing_box_init(acqui, pbdir, adj);
-  mass_matrix_init(pbdir);
-  mass_matrix_abc(pbdir);
-  mass_matrix_inverse(pbdir);
+  timestepping_init(sim, adj);
+  setup_rho_cij(sim);
+  examine_dt_dx(acq, sim);
+  computing_box_init(acq, sim, adj);
+  mass_matrix_init(sim);
+  mass_matrix_abc(sim);
+  mass_matrix_inverse(sim);
 
   time_forward = time_extract = 0.;
-  for(it = 0; it<pbdir->nt; it++){
+  for(it = 0; it<sim->nt; it++){
     if(iproc == 0 && it%50 == 0) printf("it-----%d\n", it);
 
     time_now = MPI_Wtime();
-    timestepping_prediction(pbdir, it, adj);
-    timestepping_resolution(pbdir, it, adj);
-    add_source(pbdir, it);
-    apply_abc(pbdir, adj);
-    timestepping_correction(pbdir, it, adj);
+    timestepping_prediction(sim, it, adj);
+    timestepping_resolution(sim, it, adj);
+    add_source(acq, sim, it);
+    apply_abc(sim, adj);
+    timestepping_correction(sim, it, adj);
     time_forward += MPI_Wtime()-time_now; 
     time_now = MPI_Wtime();
 
-    extract_wavefield(pbdir, it);
+    extract_wavefield(acq, sim, it);
     time_extract += MPI_Wtime()-time_now;
     time_now = MPI_Wtime();
 	
     if(iproc == 0 && it == 500){
-      mesh_proj(pbdir, 0, pbdir->fdrho, pbdir->fwd_uz);
+      mesh_proj(acq, sim, 0, sim->fdrho, sim->fwd_uz);
       fp = fopen("uz.bin","wb");
-      fwrite(pbdir->fdrho[0], pbdir->n12*sizeof(float),1,fp);
+      fwrite(sim->fdrho[0], sim->n12*sizeof(float),1,fp);
       fclose(fp);
-      mesh_proj(pbdir, 0, pbdir->fdrho, pbdir->fwd_ux);
+      mesh_proj(acq, sim, 0, sim->fdrho, sim->fwd_ux);
       fp = fopen("ux.bin","wb");
-      fwrite(pbdir->fdrho[0], pbdir->n12*sizeof(float),1,fp);
+      fwrite(sim->fdrho[0], sim->n12*sizeof(float),1,fp);
       fclose(fp);
       fflush(stdout);
       //save_wavefield("uzux.txt",wfwd->uz,wfwd->ux,coord,xi,ng1,ng2,ne1,ne2,N);
     }
   }
-  write_data(pbdir);
+  write_data(acq, sim);
 
   if(iproc == 0){
     printf("------------------------------------------------\n");
@@ -82,10 +119,10 @@ void do_modeling(pbdir_t *pbdir, acqui_t *acqui)
   }
 
 
-  computing_box_close(acqui, adj);
-  timestepping_close(pbdir, adj);
-  if(pbdir->idat_vz == 1) free2float(pbdir->dcal_vz);
-  if(pbdir->idat_vx == 1) free2float(pbdir->dcal_vx);
+  computing_box_close(sim, adj);
+  timestepping_close(sim, adj);
+  if(sim->idat_vz == 1) free2float(sim->dcal_vz);
+  if(sim->idat_vx == 1) free2float(sim->dcal_vx);
 
 }
 

@@ -9,7 +9,39 @@
 #include "sem2d.h"
 #include "mpi_info.h"
 
-void invert_source(acqui_t *acqui, pbdir_t *pbdir)
+void mesh_init(acq_t *acq, sim_t *sim);
+void mesh_valence_init(sim_t *sim);
+void mesh_proj(acq_t *acq, sim_t *sim, int fd2sem, float **field_fd, float **field_sem);
+void save_wavefield(sim_t *sim, char *filename, float **uz, float **ux);
+
+void extract_wavefield(acq_t *acq, sim_t *sim, int it);
+
+void read_data(acq_t *acq, sim_t *sim);
+void write_data(acq_t *acq, sim_t *sim);
+
+void setup_rho_cij(sim_t *sim);
+void setup_data_weight(acq_t *acq, sim_t *sim);
+
+
+void mass_matrix_init(sim_t *sim);
+void mass_matrix_inverse();
+void mass_matrix_abc(sim_t *sim);
+void apply_abc(sim_t *sim, int adj);
+
+void examine_dt_dx(sim_t *sim);
+
+void computing_box_init(acq_t *acq, sim_t *sim, int adj);
+void computing_box_close(sim_t *sim, int adj);
+
+void timestepping_init(sim_t *sim, int adj);
+void timestepping_close(sim_t *sim, int adj);
+void timestepping_prediction(sim_t *sim, int it, int adj);
+void timestepping_resolution(sim_t *sim, int it, int adj);
+void timestepping_correction(sim_t *sim, int it, int adj);
+
+void add_source(acq_t *acq, sim_t *sim, int it);
+
+void invert_source(acq_t *acq, sim_t *sim)
 /*< invert source time function in FWI >*/
 {
   FILE *fp;
@@ -21,55 +53,55 @@ void invert_source(acqui_t *acqui, pbdir_t *pbdir)
   char number[5]; 
   char *fname, *newfname;
 
-  if(!getparint("isrcpershot", &pbdir->isrcpershot)) pbdir->isrcpershot = 0;
+  if(!getparint("isrcpershot", &sim->isrcpershot)) sim->isrcpershot = 0;
   // = 1,estimate one source per shot;  = 0, estimate one source for all shots
 
-  if(pbdir->idat_vz == 1) {
-    pbdir->dobs_vz = alloc2float(pbdir->nt, acqui->nrec);
-    pbdir->dcal_vz = alloc2float(pbdir->nt, acqui->nrec);
-    memset(pbdir->dobs_vz[0],0,pbdir->nt*acqui->nrec*sizeof(float));
-    memset(pbdir->dcal_vz[0],0,pbdir->nt*acqui->nrec*sizeof(float));
+  if(sim->idat_vz == 1) {
+    sim->dobs_vz = alloc2float(sim->nt, acq->nrec);
+    sim->dcal_vz = alloc2float(sim->nt, acq->nrec);
+    memset(sim->dobs_vz[0],0,sim->nt*acq->nrec*sizeof(float));
+    memset(sim->dcal_vz[0],0,sim->nt*acq->nrec*sizeof(float));
   }
-  if(pbdir->idat_vx == 1) {
-    pbdir->dobs_vx = alloc2float(pbdir->nt, acqui->nrec);
-    pbdir->dcal_vx = alloc2float(pbdir->nt, acqui->nrec);
-    memset(pbdir->dobs_vx[0],0,pbdir->nt*acqui->nrec*sizeof(float));
-    memset(pbdir->dcal_vx[0],0,pbdir->nt*acqui->nrec*sizeof(float));
+  if(sim->idat_vx == 1) {
+    sim->dobs_vx = alloc2float(sim->nt, acq->nrec);
+    sim->dcal_vx = alloc2float(sim->nt, acq->nrec);
+    memset(sim->dobs_vx[0],0,sim->nt*acq->nrec*sizeof(float));
+    memset(sim->dcal_vx[0],0,sim->nt*acq->nrec*sizeof(float));
   }
-  read_data(pbdir);//read observed data
+  read_data(acq, sim);//read observed data
 
   //-----------------------------------------------------------------------
   //1. simulate synthetic data (the Green's function) using Dirac delta source
   //-----------------------------------------------------------------------
-  memset(pbdir->wlt, 0, pbdir->nt*sizeof(float)); pbdir->wlt[0] = 1;
+  memset(sim->wlt, 0, sim->nt*sizeof(float)); sim->wlt[0] = 1;
   adj = 0;    
-  timestepping_init(pbdir, adj);
-  setup_rho_cij(pbdir);
-  examine_dt_dx(pbdir);
-  computing_box_init(acqui, pbdir, adj);
-  mass_matrix_init(pbdir);
-  mass_matrix_abc(pbdir);
-  mass_matrix_inverse(pbdir);
-  for(it = 0; it<pbdir->nt; it++){
+  timestepping_init(sim, adj);
+  setup_rho_cij(sim);
+  examine_dt_dx(sim);
+  computing_box_init(acq, sim, adj);
+  mass_matrix_init(sim);
+  mass_matrix_abc(sim);
+  mass_matrix_inverse(sim);
+  for(it = 0; it<sim->nt; it++){
     if(iproc == 0 && it%50 == 0) printf("it-----%d\n", it);
 
-    timestepping_prediction(pbdir, it, adj);
-    timestepping_resolution(pbdir, it, adj);
-    add_source(pbdir, it);
-    apply_abc(pbdir, adj);
-    timestepping_correction(pbdir, it, adj);
+    timestepping_prediction(sim, it, adj);
+    timestepping_resolution(sim, it, adj);
+    add_source(acq, sim, it);
+    apply_abc(sim, adj);
+    timestepping_correction(sim, it, adj);
 
-    extract_wavefield(pbdir, it);
+    extract_wavefield(acq, sim, it);
   }
-  computing_box_close(acqui, adj);
-  timestepping_close(pbdir, adj);
+  computing_box_close(sim, adj);
+  timestepping_close(sim, adj);
 
   //----------------------------------------------------------------------
   //2. Source estimated by Green's function in frequency domain
   //see Pratt 1999 Geophysics, eqn 17
   //----------------------------------------------------------------------
   ntpow2 = 1;
-  while(ntpow2<pbdir->nt) { ntpow2 *= 2; } // then ntpow2 is the 2^power,  >= nt
+  while(ntpow2<sim->nt) { ntpow2 *= 2; } // then ntpow2 is the 2^power,  >= nt
 
   den = alloc1float(ntpow2);
   num = (fftw_complex*)fftw_malloc(sizeof(fftw_complex)*ntpow2);
@@ -83,15 +115,15 @@ void invert_source(acqui_t *acqui, pbdir_t *pbdir)
     num[it] = 0;
     den[it] = 0;
   }
-  if(pbdir->idat_vz == 1){
-    for(irec = 0; irec<acqui->nrec; irec++){
-      for(it = 0; it<pbdir->nt; it++) tmp[it] = pbdir->dcal_vz[irec][it]*acqui->xweight[irec];
-      for(it = pbdir->nt; it<ntpow2; it++) tmp[it] = 0;
+  if(sim->idat_vz == 1){
+    for(irec = 0; irec<acq->nrec; irec++){
+      for(it = 0; it<sim->nt; it++) tmp[it] = sim->dcal_vz[irec][it]*acq->xweight[irec];
+      for(it = sim->nt; it<ntpow2; it++) tmp[it] = 0;
       fftw_execute(fft);
       memcpy(ddcal,tmp,ntpow2*sizeof(complex));
 
-      for(it = 0; it<pbdir->nt; it++) tmp[it] = pbdir->dobs_vz[irec][it]*acqui->xweight[irec];
-      for(it = pbdir->nt; it<ntpow2; it++) tmp[it] = 0;
+      for(it = 0; it<sim->nt; it++) tmp[it] = sim->dobs_vz[irec][it]*acq->xweight[irec];
+      for(it = sim->nt; it<ntpow2; it++) tmp[it] = 0;
       fftw_execute(fft);
       memcpy(ddobs,tmp,ntpow2*sizeof(complex));
 
@@ -102,15 +134,15 @@ void invert_source(acqui_t *acqui, pbdir_t *pbdir)
       }
     }
   }
-  if(pbdir->idat_vx == 1){
-    for(irec = 0; irec<acqui->nrec; irec++){
-      for(it = 0; it<pbdir->nt; it++) tmp[it] = pbdir->dcal_vx[irec][it]*acqui->xweight[irec];
-      for(it = pbdir->nt; it<ntpow2; it++) tmp[it] = 0;
+  if(sim->idat_vx == 1){
+    for(irec = 0; irec<acq->nrec; irec++){
+      for(it = 0; it<sim->nt; it++) tmp[it] = sim->dcal_vx[irec][it]*acq->xweight[irec];
+      for(it = sim->nt; it<ntpow2; it++) tmp[it] = 0;
       fftw_execute(fft);
       memcpy(ddcal,tmp,ntpow2*sizeof(complex));
 
-      for(it = 0; it<pbdir->nt; it++) tmp[it] = pbdir->dobs_vx[irec][it]*acqui->xweight[irec];
-      for(it = pbdir->nt; it<ntpow2; it++) tmp[it] = 0;
+      for(it = 0; it<sim->nt; it++) tmp[it] = sim->dobs_vx[irec][it]*acq->xweight[irec];
+      for(it = sim->nt; it<ntpow2; it++) tmp[it] = 0;
       fftw_execute(fft);
       memcpy(ddobs,tmp,ntpow2*sizeof(complex));
 
@@ -122,7 +154,7 @@ void invert_source(acqui_t *acqui, pbdir_t *pbdir)
     }
   }
 
-  if(pbdir->isrcpershot == 0){
+  if(sim->isrcpershot == 0){
     num_real = alloc1float(ntpow2);
     num_imag = alloc1float(ntpow2);
     num_sum_real = alloc1float(ntpow2);
@@ -158,24 +190,24 @@ void invert_source(acqui_t *acqui, pbdir_t *pbdir)
   //Inverse Fourier transform back to time domain
   fftw_execute(ifft);//keep in mind there is missing factor 1/N after this step
   //truncate real part of src to be of length nt
-  for(it = 0; it<pbdir->nt; it++) pbdir->wlt[it] = creal(tmp[it])/ntpow2;
+  for(it = 0; it<sim->nt; it++) sim->wlt[it] = creal(tmp[it])/ntpow2;
 
   fname = "src_inverted.bin";
-  if(pbdir->isrcpershot == 1){
+  if(sim->isrcpershot == 1){
     sprintf(number, "%04d", iproc);
     newfname = malloc(strlen(fname)+strlen(number)+1);
     strcpy(newfname, fname);
     strcat(newfname, number);
 
     fp = fopen(newfname,"wb");
-    fwrite(pbdir->wlt, pbdir->nt*sizeof(float), 1, fp);
+    fwrite(sim->wlt, sim->nt*sizeof(float), 1, fp);
     fclose(fp);
 
     free(newfname);
   }else{
     if(iproc == 0){
       fp = fopen(fname,"wb");
-      fwrite(pbdir->wlt, pbdir->nt*sizeof(float), 1, fp);
+      fwrite(sim->wlt, sim->nt*sizeof(float), 1, fp);
       fclose(fp);
     }
   }
@@ -188,13 +220,13 @@ void invert_source(acqui_t *acqui, pbdir_t *pbdir)
   free1complex(ddcal);
   free1complex(ddobs);
 
-  if(pbdir->idat_vz == 1){
-    free2float(pbdir->dobs_vz);
-    free2float(pbdir->dcal_vz);
+  if(sim->idat_vz == 1){
+    free2float(sim->dobs_vz);
+    free2float(sim->dcal_vz);
   }
-  if(pbdir->idat_vx == 1) {
-    free2float(pbdir->dobs_vx);
-    free2float(pbdir->dcal_vx);
+  if(sim->idat_vx == 1) {
+    free2float(sim->dobs_vx);
+    free2float(sim->dcal_vx);
   }
 
 }

@@ -100,37 +100,37 @@ int cp_steps(int nt,int nc,int *levels)
 }
 
 
-void checkpoint_init(pbdir_t *pbdir)
+void checkpoint_init(sim_t *sim)
 /*< allocate and initialize memory units for checkpoints >*/
 {
-  pbdir->cp_uz = alloc3float(pbdir->ng1, pbdir->ng2, pbdir->nc);
-  pbdir->cp_ux = alloc3float(pbdir->ng1, pbdir->ng2, pbdir->nc);
-  pbdir->cp_vz = alloc3float(pbdir->ng1, pbdir->ng2, pbdir->nc);
-  pbdir->cp_vx = alloc3float(pbdir->ng1, pbdir->ng2, pbdir->nc);
+  sim->cp_uz = alloc3float(sim->ng1, sim->ng2, sim->nc);
+  sim->cp_ux = alloc3float(sim->ng1, sim->ng2, sim->nc);
+  sim->cp_vz = alloc3float(sim->ng1, sim->ng2, sim->nc);
+  sim->cp_vx = alloc3float(sim->ng1, sim->ng2, sim->nc);
 }
 
-void checkpoint_close(pbdir_t *pbdir)
+void checkpoint_close(sim_t *sim)
 /*< free memory units for checkpoints >*/
 {
-  free3float(pbdir->cp_uz);
-  free3float(pbdir->cp_ux);
-  free3float(pbdir->cp_vz);
-  free3float(pbdir->cp_vx);
+  free3float(sim->cp_uz);
+  free3float(sim->cp_ux);
+  free3float(sim->cp_vz);
+  free3float(sim->cp_vx);
 }
 
-void checkpoint_transfer(pbdir_t *pbdir, int c2w, int ic)
+void checkpoint_transfer(sim_t *sim, int c2w, int ic)
 /*< transfer checkpoint to wavefield or vice verse >*/
 {
   if(c2w){//checkpoint to wavefield
-    memcpy(&pbdir->fwd_uz[0][0], &pbdir->cp_uz[ic][0][0], pbdir->ng12*sizeof(float));
-    memcpy(&pbdir->fwd_ux[0][0], &pbdir->cp_ux[ic][0][0], pbdir->ng12*sizeof(float));
-    memcpy(&pbdir->fwd_vz[0][0], &pbdir->cp_vz[ic][0][0], pbdir->ng12*sizeof(float));
-    memcpy(&pbdir->fwd_vx[0][0], &pbdir->cp_vx[ic][0][0], pbdir->ng12*sizeof(float));
+    memcpy(&sim->fwd_uz[0][0], &sim->cp_uz[ic][0][0], sim->ng12*sizeof(float));
+    memcpy(&sim->fwd_ux[0][0], &sim->cp_ux[ic][0][0], sim->ng12*sizeof(float));
+    memcpy(&sim->fwd_vz[0][0], &sim->cp_vz[ic][0][0], sim->ng12*sizeof(float));
+    memcpy(&sim->fwd_vx[0][0], &sim->cp_vx[ic][0][0], sim->ng12*sizeof(float));
   }else{//wavefield to checkpoint
-    memcpy(&pbdir->cp_uz[ic][0][0], &pbdir->fwd_uz[0][0], pbdir->ng12*sizeof(float));
-    memcpy(&pbdir->cp_ux[ic][0][0], &pbdir->fwd_ux[0][0], pbdir->ng12*sizeof(float));
-    memcpy(&pbdir->cp_vz[ic][0][0], &pbdir->fwd_vz[0][0], pbdir->ng12*sizeof(float));
-    memcpy(&pbdir->cp_vx[ic][0][0], &pbdir->fwd_vx[0][0], pbdir->ng12*sizeof(float));
+    memcpy(&sim->cp_uz[ic][0][0], &sim->fwd_uz[0][0], sim->ng12*sizeof(float));
+    memcpy(&sim->cp_ux[ic][0][0], &sim->fwd_ux[0][0], sim->ng12*sizeof(float));
+    memcpy(&sim->cp_vz[ic][0][0], &sim->fwd_vz[0][0], sim->ng12*sizeof(float));
+    memcpy(&sim->cp_vx[ic][0][0], &sim->fwd_vx[0][0], sim->ng12*sizeof(float));
   }
 
 }
