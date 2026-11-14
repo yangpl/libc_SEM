@@ -7,27 +7,21 @@
 #include "sem2d.h"
 
 void build_gradient_rho(acq_t *acq, sim_t *sim, float **grho, int it)
-/*< build gradient is w.r.t. rho with temporal sampling dr*dt >*/
+/*< differentiate the discrete mass matrix; adj_u holds the RHS adjoint q >*/
 {
-  int i1,i2;
-  int i1min,i1max,i2min,i2max;
-
-  //compute only overlapped area between source field and receiver field
-  i1min = MAX(sim->ie1min_fwd[it]*sim->N, sim->ie1min_adj[it]*sim->N);
-  i1max = MIN(MIN((sim->ie1max_fwd[it]+1)*sim->N, sim->ng1-1),
-	      MIN((sim->ie1max_adj[it]+1)*sim->N, sim->ng1-1));
-  i2min = MAX(sim->ie2min_fwd[it]*sim->N, sim->ie2min_adj[it]*sim->N);
-  i2max = MIN(MIN((sim->ie2max_fwd[it]+1)*sim->N, sim->ng2-1),
-	      MIN((sim->ie2max_adj[it]+1)*sim->N, sim->ng2-1));
-  for(i2 = i2min; i2 <= i2max; i2++){
-    for(i1 = i1min; i1 <= i1max; i1++){
-      grho[i2][i1] -= sim->fwd_vz[i2][i1]*sim->adj_vz[i2][i1] + sim->fwd_vx[i2][i1]*sim->adj_vx[i2][i1];
+  (void)acq; (void)it;
+  /* M is assembled over the complete mesh, including shared edge nodes. */
+  for(int e2=0;e2<sim->ne2;e2++) for(int e1=0;e1<sim->ne1;e1++)
+    for(int g2=0;g2<=sim->N;g2++) for(int g1=0;g1<=sim->N;g1++){
+      int i2=sim->map2[e2][g2], i1=sim->map1[e1][g1];
+      float w=sim->dr*sim->wi[g1]*sim->wi[g2]*sim->Je[e2][e1][g2][g1];
+      grho[i2][i1] -= w*(sim->fwd_az[i2][i1]*sim->adj_uz[i2][i1]
+                         +sim->fwd_ax[i2][i1]*sim->adj_ux[i2][i1]);
     }
-  }
 }
 
 void build_gradient_cij(acq_t *acq, sim_t *sim, float **gc11,float **gc13,float **gc33,float **gc55, int it)
-/*< build gradient w.r.t. cij with temporal sampling dr*dt >*/
+/*< differentiate the discrete stiffness matrix at the midpoint displacement >*/
 {
   int ie1,ie2,igll1,igll2,i1,i2,k1,k2,k;
   float dxi_dz, dxi_dx, deta_dz, deta_dx;
@@ -37,11 +31,10 @@ void build_gradient_cij(acq_t *acq, sim_t *sim, float **gc11,float **gc13,float 
   float duz2_dz, duz2_dx, dux2_dz, dux2_dx;
   int ie1min,ie1max,ie2min,ie2max;
 
-  //compute only overlapped area between source field and receiver field
-  ie1min = MAX(sim->ie1min_fwd[it], sim->ie1min_adj[it]);
-  ie1max = MIN(sim->ie1max_fwd[it], sim->ie1max_adj[it]);
-  ie2min = MAX(sim->ie2min_fwd[it], sim->ie2min_adj[it]);
-  ie2max = MIN(sim->ie2max_fwd[it], sim->ie2max_adj[it]);
+  (void)acq;
+  /* Differentiate the exact stiffness operator used by the forward step. */
+  ie1min = sim->ie1min_fwd[it]; ie1max = sim->ie1max_fwd[it];
+  ie2min = sim->ie2min_fwd[it]; ie2max = sim->ie2max_fwd[it];
   for(ie2 = ie2min; ie2 <= ie2max; ie2++){//loop over elements
     for(ie1 = ie1min; ie1 <= ie1max; ie1++){//loop over elements
       for(igll2 = 0; igll2 <= sim->N; igll2++){
@@ -89,35 +82,16 @@ void build_gradient_cij(acq_t *acq, sim_t *sim, float **gc11,float **gc13,float 
 	  dux2_dz = dux2_dxi*dxi_dz + dux2_deta*deta_dz;
 
 	  //Voigt index: 11->1, 22->2, 33->3, 23 = 32->4, 13 = 31->5,12 = 21 = 6
-	  gc11[i2][i1] += dux2_dx*dux1_dx;//c1111, e11_adj*e11_fwd
-	  gc33[i2][i1] += duz2_dz*duz1_dz;//c3333, e33_adj*e33_fwd
+	  float w = -sim->dr*sim->wi[igll1]*sim->wi[igll2]*sim->Je[ie2][ie1][igll2][igll1];
+	  gc11[i2][i1] += w*dux2_dx*dux1_dx;//c1111, e11_adj*e11_fwd
+	  gc33[i2][i1] += w*duz2_dz*duz1_dz;//c3333, e33_adj*e33_fwd
 	  //c1133 = c3311, e11_adj*e33_fwd+e33_adj*e11_fwd
-	  gc13[i2][i1] += dux2_dx*duz1_dz+duz2_dz*dux1_dx;
+	  gc13[i2][i1] += w*(dux2_dx*duz1_dz+duz2_dz*dux1_dx);
 	  //c1313 = c3131 = c3113 = c1331, (e13_adj+e31_adj)*(e13_fwd+e31_fwd)
-	  gc55[i2][i1] += (dux2_dz+duz2_dx)*(dux1_dz+duz1_dx);
+	  gc55[i2][i1] += w*(dux2_dz+duz2_dx)*(dux1_dz+duz1_dx);
 	  //------------------------------------------------
 	}
       }
-    }
-  }
-}
-
-void scale_gradient(sim_t *sim, float **valence, float **grho, 
-		    float **gc11, float **gc13, float **gc33, float **gc55)
-/*< multiply dr*dt due to temporal sampling at Nyquist >*/
-{
-  int i1,i2;
-  float tmp;
-  float factor = sim->dr*sim->dt;
-
-  for(i2 = 0; i2<sim->ng2; i2++){
-    for(i1 = 0; i1<sim->ng1; i1++){
-      grho[i2][i1] *= factor;
-      tmp = factor*valence[i2][i1]; //scale with the valence
-      gc11[i2][i1] *= tmp;
-      gc13[i2][i1] *= tmp;
-      gc33[i2][i1] *= tmp;
-      gc55[i2][i1] *= tmp;
     }
   }
 }
@@ -139,8 +113,8 @@ void convert_gradient(sim_t *sim, float **grho, float **gc11, float **gc13, floa
 
       grho[i2][i1] += (gc11[i2][i1]+gc33[i2][i1])*cvp2
 	+gc13[i2][i1]*(cvp2-2.*cvs2)+cvs2*gc55[i2][i1];
-      gvp[i2][i1] = (gc11[i2][i1]+gc13[i2][i1]+gc33[i2][i1])*2.*crho*cvp;
-      gvs[i2][i1] = 2.*crho*cvs*(gc55[i2][i1]-2.*gc13[i2][i1]);
+      gvp[i2][i1] += (gc11[i2][i1]+gc13[i2][i1]+gc33[i2][i1])*2.*crho*cvp;
+      gvs[i2][i1] += 2.*crho*cvs*(gc55[i2][i1]-2.*gc13[i2][i1]);
     }
   }
 }

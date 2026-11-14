@@ -1,31 +1,28 @@
-CC=mpicc # Intel compiler
-CFLAGS= -g -Wall 
-
-#FFTW_INC =/home/pyang/software_alias/external/gcc/include/fftw # /applis/site/stow/gcc_4.4.6/fftw_3.3.3/include
-#FFTW_LIB =/home/pyang/software_alias/external/gcc/lib64  # /applis/site/stow/gcc_4.4.6/fftw_3.3.3/lib
-
+CC = mpicc
+CFLAGS ?= -O2 -g -Wall
+CPPFLAGS += -I../include
+LDLIBS += -lfftw3 -lm -lmpi -fopenmp
 BIN = ../bin
-# LIB = -L$(FFTW_LIB) -lfftw3 	-lm -lmpi -fopenmp 
-# INC = -I../include -I$(FFTW_INC)
-LIB = -lfftw3 	-lm -lmpi -fopenmp 
-INC = -I../include 
 SRC = $(wildcard *.c)
 OBJ = $(SRC:.c=.o)
+DEP = $(OBJ:.o=.d)
+HDR = $(wildcard ../include/*.h)
 
-all: clean sem2d
+.PHONY: all sem2d clean test
+all: sem2d
+sem2d: $(BIN)/sem2d
 
-sem2d:	$(OBJ)
-	$(CC) $(CFLAGS) -o $(BIN)/sem2d  $(OBJ) $(LIB)
+$(BIN)/sem2d: $(OBJ)
+	mkdir -p $(BIN)
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $(OBJ) $(LDLIBS)
 
-%.o: %.c
-	$(CC) $(CFLAGS) -c $^ -o $@ $(INC) $(LIB)
+%.o: %.c $(HDR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -MMD -MP -c $< -o $@
+
+-include $(DEP)
+
+test:
+	python3 ../tests/run_tests.py
 
 clean:
-	find . -name "*.o"   -exec rm {} \;
-	find . -name "*.c%"  -exec rm {} \;
-	find . -name "*.bck" -exec rm {} \;
-	find . -name "*~"    -exec rm {} \;
-	find . -name "\#*"   -exec rm {} \;
-	rm -f $(OBJ) $(BIN)/* 
-
-
+	rm -f $(OBJ) $(DEP) $(BIN)/sem2d

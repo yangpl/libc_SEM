@@ -14,8 +14,10 @@ void setup_rho_cij(sim_t *sim)
   for(i2 = 0; i2<sim->ng2; i2++){
     for(i1 = 0; i1<sim->ng1; i1++){
       //check physics consistency according to given vp and vs
-      if(sim->vp[i2][i1]<sim->vs[i2][i1]) // err("code stopped because vp<vs is detected!");
-	sim->vp[i2][i1] = sim->vs[i2][i1];
+      if(!isfinite(sim->rho[i2][i1]) || sim->rho[i2][i1] <= 0 ||
+         !isfinite(sim->vp[i2][i1]) || !isfinite(sim->vs[i2][i1]) ||
+         sim->vp[i2][i1] <= sim->vs[i2][i1])
+        err("model must have finite rho > 0 and vp > vs > 0");
       //check elastic matrix C is positive definite
       if(sim->vs[i2][i1] <= 0) err("code stopped because vs <= 0 is detected");
 

@@ -12,14 +12,15 @@ float fwi_adjoint_source(acq_t *acq, sim_t *sim)
 /*< compute fcost and adjoint source in FWI >*/
 {
   int ir,it;
-  float res, f0;
+  float res;
+  double f0;
 
   f0 = 0;
   if(sim->idat_vz == 1){
     for(ir = 0; ir<acq->nrec; ir++){
       for(it = 0; it<sim->nt; it++){
-	res = (sim->dobs_vz[ir][it]-sim->dcal_vz[ir][it])*acq->wdat[ir][it];
-	f0 += res*res;
+	res = (sim->dcal_vz[ir][it]-sim->dobs_vz[ir][it])*acq->wdat[ir][it];
+	f0 += (double)res*res;
 	sim->dres_vz[ir][it] = res*acq->wdat[ir][it];//adjoint source
       }
     }
@@ -27,14 +28,14 @@ float fwi_adjoint_source(acq_t *acq, sim_t *sim)
   if(sim->idat_vx == 1){
     for(ir = 0; ir<acq->nrec; ir++){
       for(it = 0; it<sim->nt; it++){
-	res = (sim->dobs_vx[ir][it]-sim->dcal_vx[ir][it])*acq->wdat[ir][it];
-	f0 += res*res;
+	res = (sim->dcal_vx[ir][it]-sim->dobs_vx[ir][it])*acq->wdat[ir][it];
+	f0 += (double)res*res;
 	sim->dres_vx[ir][it] = res*acq->wdat[ir][it];//adjoint source
       }
     }
   }
 
-  return f0;//return total misfit
+  return 0.5*f0;//return total misfit
 }
 
 void rtm_adjoint_source(acq_t *acq, sim_t *sim)
@@ -75,7 +76,7 @@ void add_adjoint_source(acq_t *acq, sim_t *sim, int it)
 	i2 = sim->map2[ie2][igll2];
 	for(igll1 = 0; igll1 <= sim->N; igll1++){
 	  i1 = sim->map1[ie1][igll1];
-	  sim->adj_az[i2][i1] += sim->dres_vz[ir][it]*sim->w1[igll1]*sim->w2[igll2];
+	  sim->adj_uz[i2][i1] += sim->dres_vz[ir][it]*sim->w1[igll1]*sim->w2[igll2];
 	}
       }
     }
@@ -90,7 +91,7 @@ void add_adjoint_source(acq_t *acq, sim_t *sim, int it)
 	i2 = sim->map2[ie2][igll2];
 	for(igll1 = 0; igll1 <= sim->N; igll1++){
 	  i1 = sim->map1[ie1][igll1];
-	  sim->adj_ax[i2][i1] += sim->dres_vx[ir][it]*sim->w1[igll1]*sim->w2[igll2];
+	  sim->adj_ux[i2][i1] += sim->dres_vx[ir][it]*sim->w1[igll1]*sim->w2[igll2];
 	}
       }
     }

@@ -25,7 +25,14 @@ void cp_binomial_redistribute(int *p, int l, int c)
 {
   int r,i,j,beta0,beta1,beta2,beta3,beta4,beta5,ds;
 
-  if(l<0 || c<0) err("error input parameters: l or c"); 
+  if(l < 1 || c < 1) err("checkpoint schedule requires l >= 1 and c >= 1");
+
+  /* Near the end of replay there can be more slots than time samples.
+     Duplicate the last state in the remaining slots. */
+  if(c >= l){
+    for(i = 0; i<c; i++) p[i] = MIN(i, l-1);
+    return;
+  }
 
   p[0] = 0;
   if(c >= 2){//more than 1 checkpoints including cpit[ic]
@@ -91,7 +98,7 @@ int cp_steps(int nt,int nc,int *levels)
   beta = 1;
   while (beta < nt) {
     r += 1;
-    beta *= (r + nc)/r;
+    beta = beta*(r + nc)/r;
   }
   cpsteps = r*nt-beta*r/(nc+1);
   *levels = r;
@@ -121,6 +128,7 @@ void checkpoint_close(sim_t *sim)
 void checkpoint_transfer(sim_t *sim, int c2w, int ic)
 /*< transfer checkpoint to wavefield or vice verse >*/
 {
+  if(ic < 0 || ic >= sim->nc) err("checkpoint index out of range: %d", ic);
   if(c2w){//checkpoint to wavefield
     memcpy(&sim->fwd_uz[0][0], &sim->cp_uz[ic][0][0], sim->ng12*sizeof(float));
     memcpy(&sim->fwd_ux[0][0], &sim->cp_ux[ic][0][0], sim->ng12*sizeof(float));
@@ -133,4 +141,44 @@ void checkpoint_transfer(sim_t *sim, int c2w, int ic)
     memcpy(&sim->cp_vx[ic][0][0], &sim->fwd_vx[0][0], sim->ng12*sizeof(float));
   }
 
+}
+
+void timestepping_prediction(sim_t *sim, int it, int adj);
+void timestepping_resolution(sim_t *sim, int it, int adj);
+void timestepping_correction(sim_t *sim, int it, int adj);
+void add_source(acq_t *acq, sim_t *sim, int it);
+void apply_abc(sim_t *sim, int adj);
+
+int checkpoint_reconstruct(acq_t *acq, sim_t *sim, int it)
+/*< restore the pre-step (u,v) state at it, visiting targets in reverse order >*/
+{
+  int ic = sim->nc-1, i, itt, offset, l, c, steps = 0;
+  if(it < 0 || it >= sim->nt || it%sim->dr != 0)
+    err("invalid checkpoint reconstruction time: %d", it);
+  while(ic >= 0 && it < sim->cpit[ic]*sim->dr) ic--;
+  checkpoint_transfer(sim, 1, ic);
+  offset = sim->cpit[ic];
+  if(it == offset*sim->dr) return 0;
+
+  l = it/sim->dr-offset+1;
+  c = sim->nc-ic;
+  if(l > 2 && c > 1){
+    cp_binomial_redistribute(sim->cpit+ic, l, c);
+    for(i = 0; i<c; i++) sim->cpit[ic+i] += offset;
+  }
+  i = 1;
+  /* A schedule may assign several slots to the restored state. */
+  while(ic+i < sim->nc && sim->cpit[ic+i] == offset)
+    checkpoint_transfer(sim, 0, ic+i++);
+  for(itt = offset*sim->dr; itt < it; itt++){
+    timestepping_prediction(sim, itt, 0);
+    timestepping_resolution(sim, itt, 0);
+    add_source(acq, sim, itt);
+    apply_abc(sim, 0);
+    timestepping_correction(sim, itt, 0);
+    while(ic+i < sim->nc && itt+1 == sim->cpit[ic+i]*sim->dr)
+      checkpoint_transfer(sim, 0, ic+i++);
+    steps++;
+  }
+  return steps;
 }

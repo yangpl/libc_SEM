@@ -57,6 +57,16 @@ void computing_box_init(acq_t *acq, sim_t *sim, int adj)
 	    sim->ie2max_fwd[it] = MIN(sim->ie2max_fwd[0]+nxe,sim->ne2-1);
 	}
     }
+    if(!sim->computing_box){
+      int *lo1=adj ? sim->ie1min_adj : sim->ie1min_fwd;
+      int *hi1=adj ? sim->ie1max_adj : sim->ie1max_fwd;
+      int *lo2=adj ? sim->ie2min_adj : sim->ie2min_fwd;
+      int *hi2=adj ? sim->ie2max_adj : sim->ie2max_fwd;
+      for(it=0;it<sim->nt;it++){
+        lo1[it]=lo2[it]=0; hi1[it]=sim->ne1-1; hi2[it]=sim->ne2-1;
+      }
+    }
+
 }
 
 void computing_box_close(sim_t *sim, int adj)

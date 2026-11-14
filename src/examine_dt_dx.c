@@ -27,7 +27,7 @@ void examine_dt_dx(acq_t *acq, sim_t *sim)
     }
   }
 
-  h = MIN(acq->dze,acq->dxe);//minimum element size in z- and x- axis
+  h = sim->mesh_hmin;//mapped minimum length, including topographic skew
   dxmin = 0.5*(sim->xi[sim->N]-sim->xi[sim->N-1])*h;
   cfl = sim->dt*sim->vpmax/dxmin;
 

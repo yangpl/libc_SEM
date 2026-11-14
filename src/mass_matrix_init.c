@@ -14,6 +14,10 @@ void mass_matrix_init(sim_t *sim)
   float dz_dxi,dz_deta,dx_dxi,dx_deta,jac2d;
   float dxi_dz,dxi_dx,deta_dz,deta_dx;
 
+  /* Each model evaluation rebuilds M, possibly after M was inverted. */
+  memset(sim->Mz[0], 0, sim->ng12*sizeof(float));
+  memset(sim->Mx[0], 0, sim->ng12*sizeof(float));
+
   // fill the matrices, global assembly done here due to possible repeated indices
   for(ie2 = 0; ie2<sim->ne2; ie2++){
     for(ie1 = 0; ie1<sim->ne1; ie1++){
@@ -61,6 +65,8 @@ void mass_matrix_init(sim_t *sim)
 	  // | dx_dxi dx_deta |  *  | deta_dz deta_dx|  = | 0   1|
 	  //determinant of Jacobian, make sure it is positive
 	  jac2d = dz_dxi*dx_deta -dx_dxi*dz_deta;
+	  if(!isfinite(jac2d) || jac2d <= 0)
+	    err("non-positive or invalid Jacobian in element (%d,%d)", ie1, ie2);
 	  dxi_dz = dx_deta/jac2d;
 	  dxi_dx = -dz_deta/jac2d;
 	  deta_dz = -dx_dxi/jac2d;

@@ -37,8 +37,8 @@ int main(int argc, char **argv)
     ierr = MPI_Comm_size(MPI_COMM_WORLD, &nproc);
 
     initargs(argc, argv);//initialize arguments
-    sim = (sim_t *) malloc(sizeof(sim_t));
-    acq = (acq_t *) malloc(sizeof(acq_t));
+    sim = (sim_t *) calloc(1, sizeof(sim_t));
+    acq = (acq_t *) calloc(1, sizeof(acq_t));
 
     if(!getparint("mode", &sim->mode)) sim->mode = 0;
     if(iproc == 0){

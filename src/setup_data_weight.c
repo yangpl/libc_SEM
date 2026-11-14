@@ -27,6 +27,7 @@ void setup_data_weight(acq_t *acq, sim_t *sim)
   if(!(nxwdat = countparval("xwdat"))) err("must give xwdat =  vector");
   xwdat = alloc1float(nxwdat); getparfloat("xwdat",xwdat);
 
+  if(dxwdat <= 0) err("dxwdat must be positive");
   acq->xweight = alloc1float(acq->nrec);
   acq->wdat = alloc2float(sim->nt,acq->nrec);
   is = 0;
@@ -43,6 +44,8 @@ void setup_data_weight(acq_t *acq, sim_t *sim)
     acq->xweight[ir] = xwdat[MIN(id,nxwdat-1)]*(1.-s) + xwdat[MIN(id+1,nxwdat-1)]*s;
     for(it = 0; it<sim->nt; it++) acq->wdat[ir][it] = acq->xweight[ir];
   }
+
+  free1float(xwdat);
 
   //data muting parameters
   if(!getparint("ntaper",&ntaper)) ntaper = 0;
@@ -68,7 +71,9 @@ void setup_data_weight(acq_t *acq, sim_t *sim)
 	  id = k-1; break; 
 	}
       }
-      if(id == nxtmute-1){
+      if(id < 0){
+        tmute = tmute1[0];
+      }else if(id == nxtmute-1){
 	tmute = tmute1[nxtmute-1];
       }else{
 	s = (dist-xmute1[id])/(xmute1[id+1]-xmute1[id]);
@@ -82,7 +87,7 @@ void setup_data_weight(acq_t *acq, sim_t *sim)
       for(it = 0; it<itstart; it++) acq->wdat[ir][it] = 0.;//apply front mute
       k = ntaper_true;
       for(it = itstart; it <= itmute; it++){
-	s = 0.5*(1.+cos(k*PI/ntaper_true));
+	s = ntaper_true > 0 ? 0.5*(1.+cos(k*PI/ntaper_true)) : 1.;
 	acq->wdat[ir][it] *= s;//apply the taper
 	k--;
       }
@@ -110,7 +115,9 @@ void setup_data_weight(acq_t *acq, sim_t *sim)
 	  id = k-1; break; 
 	}
       }
-      if(id == nxtmute-1){
+      if(id < 0){
+        tmute = tmute2[0];
+      }else if(id == nxtmute-1){
 	tmute = tmute2[nxtmute-1];
       }else{
 	s = (dist-xmute2[id])/(xmute2[id+1]-xmute2[id]);
@@ -122,7 +129,7 @@ void setup_data_weight(acq_t *acq, sim_t *sim)
       ntaper_true = itend-itmute;//true ntaper
       k = 1;
       for(it = itmute; it<itend; it++){
-	s = 0.5*(1.+cos(k*PI/ntaper_true));
+	s = ntaper_true > 0 ? 0.5*(1.+cos(k*PI/ntaper_true)) : 1.;
 	acq->wdat[ir][it] *= s;//apply the taper
 	k++;
       }

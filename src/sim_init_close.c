@@ -4,9 +4,53 @@
 
 void gll_init(int N, int ne1, int ne2, float *xi, float *wi, float **dlag, int **map1, int **map2);
 
+/* Read z x samples without altering the input. The mesh uses a piecewise
+   linear surface sampled at the horizontal element boundaries. */
+static void read_topography(const char *path, acq_t *a, sim_t *s)
+{
+  FILE *fp=fopen(path,"r");
+  if(!fp) err("cannot read topofile = %s",path);
+  int n=0,capacity=64,line=0;
+  float *z=alloc1float(capacity),*x=alloc1float(capacity);
+  char buffer[1024],extra;
+  while(fgets(buffer,sizeof(buffer),fp)){
+    float zz,xx; char *p=buffer;
+    line++;
+    while(*p==' ' || *p=='\t' || *p=='\r' || *p=='\n') p++;
+    if(!*p || *p=='#') continue;
+    if(sscanf(p,"%f %f %c",&zz,&xx,&extra)!=2 || !isfinite(zz) || !isfinite(xx))
+      err("topofile line %d must contain two finite values: z x",line);
+    if(n && xx<=x[n-1]) err("topofile x coordinates must be strictly increasing");
+    if(zz<a->zmin || zz>=a->zmax)
+      err("topography must satisfy zmin <= z < zmax (line %d)",line);
+    if(n==capacity){
+      capacity*=2;
+      float *newz=realloc(z,capacity*sizeof(float));
+      if(!newz) err("cannot allocate topography samples");
+      z=newz;
+      float *newx=realloc(x,capacity*sizeof(float));
+      if(!newx) err("cannot allocate topography samples");
+      x=newx;
+    }
+    z[n]=zz; x[n++]=xx;
+  }
+  if(ferror(fp)) err("error reading topofile = %s",path);
+  fclose(fp);
+  if(n<2 || x[0]>a->xmin || x[n-1]<a->xmax)
+    err("topofile needs at least two samples covering [xmin,xmax]");
+  for(int e=0,k=0;e<=s->ne2;e++){
+    double xx=a->xmin+((double)a->xmax-a->xmin)*e/s->ne2;
+    while(k<n-2 && x[k+1]<xx) k++;
+    double t=(xx-x[k])/(x[k+1]-x[k]);
+    s->topo[e]=(1-t)*z[k]+t*z[k+1];
+  }
+  free1float(z); free1float(x);
+}
+
 void sim_init(acq_t *acq, sim_t *sim)
 {
   char *wltfile,*topofile,*vpfile,*vsfile,*rhofile;
+  int topography=0;
   FILE *fp;
   
   if(!getparint("N", &sim->N)) sim->N = 4;//N-th order of lagrange polynomial, N+1 points
@@ -15,6 +59,7 @@ void sim_init(acq_t *acq, sim_t *sim)
   if(!getparfloat("dt",&sim->dt)) sim->dt = 0.001;//temporal sampling
   if(!getparint("nt", &sim->nt)) sim->nt = 600;   //total number of time steps
   if(!getparfloat("cflmax",&sim->cflmax)) sim->cflmax = 0.4; //maximum value for CFL condition
+  if(!getparint("computing_box", &sim->computing_box)) sim->computing_box = 0;
   if(!getparint("freesurf", &sim->freesurf)) sim->freesurf = 1;//free surface on for modeling, FWI
   if(!getparint("idat_vz", &sim->idat_vz)) sim->idat_vz = 1;//extract data vz
   if(!getparint("idat_vx", &sim->idat_vx)) sim->idat_vx = 1;//extract data vx
@@ -32,11 +77,25 @@ void sim_init(acq_t *acq, sim_t *sim)
   if(!getparfloat("d2", &sim->d2)) err("must give d2 =  for FD grid");
   if(!getparfloat("freqmax", &sim->freqmax)) err("must give freqmax =  for wavelet");
 
+  if(sim->nt < 1 || sim->N < 2 || sim->N > 6 || sim->ne1 < 1 || sim->ne2 < 1 ||
+     sim->n1 < 2 || sim->n2 < 2 || sim->dt <= 0 || sim->d1 <= 0 || sim->d2 <= 0)
+    err("invalid time/grid dimensions, spacing or polynomial order (supported N=2..6)");
+  /* The domain must be known before building/outputting the flat surface. */
+  if(!getparfloat("zmin", &acq->zmin)) acq->zmin = 0;
+  if(!getparfloat("zmax", &acq->zmax)) acq->zmax = acq->zmin+(sim->n1-1)*sim->d1;
+  if(!getparfloat("xmin", &acq->xmin)) acq->xmin = 0;
+  if(!getparfloat("xmax", &acq->xmax)) acq->xmax = acq->xmin+(sim->n2-1)*sim->d2;
+  if(acq->xmax <= acq->xmin || acq->zmax <= acq->zmin) err("invalid domain extent");
+
   if(!getparstring("wltfile",&wltfile)) err("mute give wltfile =  ");
   if(!(getparstring("vpfile",&vpfile))) err("must give vpfile =  ");
   if(!(getparstring("vsfile",&vsfile))) err("must give vsfile =  ");
   if(!(getparstring("rhofile",&rhofile))) err("must give rhofile =  ");
   if(!(getparstring("topofile",&topofile))) err("must give topofile =  ");
+  getparint("topography",&topography);
+  if(topography!=0 && topography!=1) err("topography must be 0 or 1");
+  if(topography && (!sim->freesurf || sim->computing_box))
+    err("topography=1 requires freesurf=1 computing_box=0");
 
   sim->ng1 = sim->ne1*sim->N+1; //global number of degree of freedom
   sim->ng2 = sim->ne2*sim->N+1; //global number of degree of freedom
@@ -110,42 +169,18 @@ void sim_init(acq_t *acq, sim_t *sim)
     err("error reading rhofile = %s \n",rhofile);
   fclose(fp);
 
-    /*
-    fp = fopen(topofile,"r");
-    if(fp == NULL){fprintf(stderr,"error opening file");exit(1);}
-    int nline = 0;//count the number of lines in the file
-    while(!feof(fp)) { if(fgetc(fp) ==  '\n') nline++; }
-    rewind(fp);
-
-    ztopo = alloc1float(nlines);
-    xtopo = alloc1float(nlines);
-    for(int i = 0; i<nlines; i++) fscanf(fp,"%f %f",&ztopo[i],&xtopo[i]);
-    fclose(fp);
-
-    //sort xtopo in ascending order, switch ztopo at the same time
-    for(int i = 0; i < nlines; i++) {
-    for (int j = i + 1; j < nlines; j++){
-    if (xtopo[i] > xtopo[j]) {
-    float a = xtopo[i];
-    xtopo[i] = xtopo[j];
-    xtopo[j] = a;
-		
-    a = ztopo[i];
-    ztopo[i] = ztopo[j];
-    ztopo[j] = a;
-    }
-    }
-    }    
-  */
-  //2.5 x period in sinusoidal shape
-  for(int ie2 = 0; ie2 <= sim->ne2; ie2++)	{
-    //sim->topo[ie2] = 50*(1.+cos(2.*PI*4.*ie2/ne2));
-    sim->topo[ie2] = 0.;
+  if(topography){
+    read_topography(topofile,acq,sim);
+    if(iproc==0) printf("Topography read from %s (free surface)\n",topofile);
+  }else{
+    for(int ie2=0;ie2<=sim->ne2;ie2++) sim->topo[ie2]=acq->zmin;
   }
-  if(iproc == 0){ 
+  /* Keep the legacy flat-output behavior only when topography is disabled. */
+  if(!topography && iproc == 0){
     fp = fopen(topofile,"w");
+    if(!fp) err("cannot write topofile = %s", topofile);
     for(int ie2 = 0; ie2 <= sim->ne2; ie2++) {
-      float x0 = (acq->xmax-acq->xmin)*ie2/sim->ne2;
+      float x0 = acq->xmin+(acq->xmax-acq->xmin)*ie2/sim->ne2;
       float z0 = sim->topo[ie2];
       fprintf(fp,"%f \t %f\n", z0, x0);
     }
