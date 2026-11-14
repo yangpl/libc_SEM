@@ -1,0 +1,11 @@
+__pycache__/
+runs/
+# Retain compact reports/figures/metadata; these raw products are reproducible.
+results/**/*.bin
+results/**/dat_vz*
+results/**/dat_vx*
+results/**/param_final
+results/**/gradient_final
+results/**/plane_pulse
+results/**/forward_sem
+results/**/*.log

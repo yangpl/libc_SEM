@@ -1,0 +1,313 @@
+{
+  "point_force": [
+    {
+      "elements": 24,
+      "dt": 0.00025,
+      "relative_l2": 0.561436037934369,
+      "traces": [
+        {
+          "component": "uz",
+          "receiver": 0,
+          "relative_l2": 0.3326205687129626,
+          "peak_amplitude_ratio": 0.9694202756127237,
+          "peak_time_error_seconds": 0.0005
+        },
+        {
+          "component": "uz",
+          "receiver": 1,
+          "relative_l2": 0.6692861033882596,
+          "peak_amplitude_ratio": 0.7344257951202161,
+          "peak_time_error_seconds": 0.00525
+        },
+        {
+          "component": "uz",
+          "receiver": 2,
+          "relative_l2": 0.33622870372096925,
+          "peak_amplitude_ratio": 0.9524334147821528,
+          "peak_time_error_seconds": -0.00375
+        },
+        {
+          "component": "ux",
+          "receiver": 2,
+          "relative_l2": 0.36085059845542905,
+          "peak_amplitude_ratio": 0.8811549739689662,
+          "peak_time_error_seconds": -0.042
+        }
+      ],
+      "wall_seconds": 3.17998427800012
+    },
+    {
+      "elements": 36,
+      "dt": 0.00025,
+      "relative_l2": 0.1702455835387999,
+      "traces": [
+        {
+          "component": "uz",
+          "receiver": 0,
+          "relative_l2": 0.09174499872171375,
+          "peak_amplitude_ratio": 1.0089501030692771,
+          "peak_time_error_seconds": 0.00025
+        },
+        {
+          "component": "uz",
+          "receiver": 1,
+          "relative_l2": 0.1995993359322684,
+          "peak_amplitude_ratio": 0.9003256450470609,
+          "peak_time_error_seconds": 0.0022500000000000003
+        },
+        {
+          "component": "uz",
+          "receiver": 2,
+          "relative_l2": 0.13824170638374927,
+          "peak_amplitude_ratio": 0.9713869748636379,
+          "peak_time_error_seconds": -0.00175
+        },
+        {
+          "component": "ux",
+          "receiver": 2,
+          "relative_l2": 0.07240671954458235,
+          "peak_amplitude_ratio": 0.9847504978503089,
+          "peak_time_error_seconds": -0.001
+        }
+      ],
+      "wall_seconds": 8.580088466999769
+    },
+    {
+      "elements": 48,
+      "dt": 0.00025,
+      "relative_l2": 0.05226340368433396,
+      "traces": [
+        {
+          "component": "uz",
+          "receiver": 0,
+          "relative_l2": 0.019586824664204566,
+          "peak_amplitude_ratio": 1.0004892881794885,
+          "peak_time_error_seconds": 0.0
+        },
+        {
+          "component": "uz",
+          "receiver": 1,
+          "relative_l2": 0.06158261917839968,
+          "peak_amplitude_ratio": 0.9939340241448001,
+          "peak_time_error_seconds": 0.00075
+        },
+        {
+          "component": "uz",
+          "receiver": 2,
+          "relative_l2": 0.043564523661542905,
+          "peak_amplitude_ratio": 0.9835326970625708,
+          "peak_time_error_seconds": -0.00075
+        },
+        {
+          "component": "ux",
+          "receiver": 2,
+          "relative_l2": 0.02019047840827845,
+          "peak_amplitude_ratio": 0.9862202227907803,
+          "peak_time_error_seconds": -0.00025
+        }
+      ],
+      "wall_seconds": 17.242154845000186
+    },
+    {
+      "elements": 64,
+      "dt": 0.00025,
+      "relative_l2": 0.009377834816369841,
+      "traces": [
+        {
+          "component": "uz",
+          "receiver": 0,
+          "relative_l2": 0.0024044125864227874,
+          "peak_amplitude_ratio": 0.9999423287188743,
+          "peak_time_error_seconds": 0.0
+        },
+        {
+          "component": "uz",
+          "receiver": 1,
+          "relative_l2": 0.01181792304308569,
+          "peak_amplitude_ratio": 0.9976734284517614,
+          "peak_time_error_seconds": 0.00025
+        },
+        {
+          "component": "uz",
+          "receiver": 2,
+          "relative_l2": 0.003805172954637856,
+          "peak_amplitude_ratio": 0.9966726678337309,
+          "peak_time_error_seconds": 0.0
+        },
+        {
+          "component": "ux",
+          "receiver": 2,
+          "relative_l2": 0.0029357549320568827,
+          "peak_amplitude_ratio": 0.9964451640781116,
+          "peak_time_error_seconds": 0.0
+        }
+      ],
+      "wall_seconds": 37.578132020999874
+    },
+    {
+      "elements": 64,
+      "dt": 0.0005,
+      "relative_l2": 0.00909650992900143,
+      "traces": [
+        {
+          "component": "uz",
+          "receiver": 0,
+          "relative_l2": 0.002430809815947674,
+          "peak_amplitude_ratio": 0.9996316612699009,
+          "peak_time_error_seconds": 0.0
+        },
+        {
+          "component": "uz",
+          "receiver": 1,
+          "relative_l2": 0.011351194850691701,
+          "peak_amplitude_ratio": 0.9972649835731063,
+          "peak_time_error_seconds": 0.0
+        },
+        {
+          "component": "uz",
+          "receiver": 2,
+          "relative_l2": 0.004336118428721143,
+          "peak_amplitude_ratio": 0.9962299660348632,
+          "peak_time_error_seconds": 0.0
+        },
+        {
+          "component": "ux",
+          "receiver": 2,
+          "relative_l2": 0.0034287109249137968,
+          "peak_amplitude_ratio": 0.9959490409623761,
+          "peak_time_error_seconds": 0.0
+        }
+      ],
+      "wall_seconds": 18.365645390999816
+    },
+    {
+      "elements": 64,
+      "dt": 0.001,
+      "relative_l2": 0.009070247872696,
+      "traces": [
+        {
+          "component": "uz",
+          "receiver": 0,
+          "relative_l2": 0.0034186339410359964,
+          "peak_amplitude_ratio": 0.9984744701111026,
+          "peak_time_error_seconds": 0.0
+        },
+        {
+          "component": "uz",
+          "receiver": 1,
+          "relative_l2": 0.010197507114077235,
+          "peak_amplitude_ratio": 0.9958581107499154,
+          "peak_time_error_seconds": 0.0
+        },
+        {
+          "component": "uz",
+          "receiver": 2,
+          "relative_l2": 0.008004702592690758,
+          "peak_amplitude_ratio": 0.9944311826210517,
+          "peak_time_error_seconds": 0.0
+        },
+        {
+          "component": "ux",
+          "receiver": 2,
+          "relative_l2": 0.007127781630772986,
+          "peak_amplitude_ratio": 0.9939323376341479,
+          "peak_time_error_seconds": 0.0
+        }
+      ],
+      "wall_seconds": 9.425054972999533
+    },
+    {
+      "elements": 80,
+      "dt": 0.00025,
+      "relative_l2": 0.0022782715929863767,
+      "traces": [
+        {
+          "component": "uz",
+          "receiver": 0,
+          "relative_l2": 0.0008494733794696314,
+          "peak_amplitude_ratio": 0.9998792473316049,
+          "peak_time_error_seconds": 0.0
+        },
+        {
+          "component": "uz",
+          "receiver": 1,
+          "relative_l2": 0.002548167904146441,
+          "peak_amplitude_ratio": 0.9985947235221206,
+          "peak_time_error_seconds": -0.00025
+        },
+        {
+          "component": "uz",
+          "receiver": 2,
+          "relative_l2": 0.002119280900014684,
+          "peak_amplitude_ratio": 0.9980678724415154,
+          "peak_time_error_seconds": 0.0
+        },
+        {
+          "component": "ux",
+          "receiver": 2,
+          "relative_l2": 0.0016742866473282887,
+          "peak_amplitude_ratio": 0.9985300028602117,
+          "peak_time_error_seconds": 0.0
+        }
+      ],
+      "wall_seconds": 54.738717127999735
+    }
+  ],
+  "plane_pulse": [
+    {
+      "case": "plane_P_free0",
+      "relative_profile_error": 0.00016845493039845645,
+      "surface_peak": 0.999987543,
+      "max_residual_displacement": 0.000124349142,
+      "max_cross_component": 2.80561011e-07
+    },
+    {
+      "case": "plane_P_free1",
+      "relative_profile_error": 0.000662967294271458,
+      "surface_peak": 1.99991584,
+      "max_residual_displacement": 0.0006910139999999343,
+      "max_cross_component": 1.39551571e-06
+    },
+    {
+      "case": "plane_S_free0",
+      "relative_profile_error": 0.00015842341695183087,
+      "surface_peak": 0.999987423,
+      "max_residual_displacement": 0.000106209322,
+      "max_cross_component": 3.26193742e-07
+    },
+    {
+      "case": "plane_S_free1",
+      "relative_profile_error": 0.00026919007245447855,
+      "surface_peak": 2.00000095,
+      "max_residual_displacement": 0.00021399799999999303,
+      "max_cross_component": 1.01912781e-06
+    }
+  ],
+  "time_refinement": [
+    {
+      "dt": 0.000125,
+      "relative_l2": 3.8255887785729146e-05,
+      "observed_order": 2.015268485954657
+    },
+    {
+      "dt": 0.00025,
+      "relative_l2": 0.0001546516466361444,
+      "observed_order": 2.003061022910931
+    },
+    {
+      "dt": 0.0005,
+      "relative_l2": 0.0006199205019126495
+    }
+  ],
+  "reference_padding_relative_change": 7.918690377153154e-08,
+  "acceptance_checks": {
+    "finest_point_error_below_1_percent": true,
+    "finest_individual_trace_errors_below_1_percent": true,
+    "mesh_refinement_reduces_error": true,
+    "time_refinement_reduces_error": true,
+    "time_refinement_second_order": true,
+    "reference_padding_change_below_1e_5": true,
+    "normal_boundary_profile_errors_below_1_percent": true,
+    "free_surface_displacement_doubles": true
+  }
+}

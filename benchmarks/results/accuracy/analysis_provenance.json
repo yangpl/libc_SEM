@@ -1,0 +1,13 @@
+{
+  "utc": "2026-11-14T13:27:16Z",
+  "packages": {
+    "numpy": "1.26.4",
+    "scipy": "1.13.1",
+    "matplotlib": "3.6.3"
+  },
+  "script_sha256": {
+    "accuracy.py": "421bd7fa08bb39b32e2163c3ba4adcb48fb3056613f3dcc7813d8e38c28ca493",
+    "common.py": "c21a0352c74c755216b3ce13a50df63565ec0a480bdd5131994f13abf3de91e3",
+    "multishot.py": "a182a47cd6f74a50f074133743dfbdc4fc0ed55c538766c1f33cd308001f47b9"
+  }
+}

@@ -1,0 +1,240 @@
+{
+  "accepted_iterations": 20,
+  "gradient_evaluations": 22,
+  "objective_final_over_initial": 0.00157120149,
+  "model": {
+    "vp": {
+      "full_domain": {
+        "initial_relative_l2": 0.017573735667237588,
+        "final_relative_l2": 0.007837291824061439,
+        "anomaly_error_ratio": 0.4459661834263483
+      },
+      "interior_200_600m": {
+        "initial_relative_l2": 0.03369807456899655,
+        "final_relative_l2": 0.01256259200492611,
+        "anomaly_error_ratio": 0.3727985104669497
+      }
+    },
+    "vs": {
+      "full_domain": {
+        "initial_relative_l2": 0.01725722186441577,
+        "final_relative_l2": 0.006535408245861884,
+        "anomaly_error_ratio": 0.37870569766144313
+      },
+      "interior_200_600m": {
+        "initial_relative_l2": 0.03360476462495132,
+        "final_relative_l2": 0.01092458360536493,
+        "anomaly_error_ratio": 0.32509031761685064
+      }
+    }
+  },
+  "data": {
+    "training": {
+      "initial": 0.15000525825478625,
+      "true_coarse": 0.003390117954984879,
+      "final": 0.005945997052151781,
+      "final_over_initial_squared_residual": 0.0015712178818475752
+    },
+    "held_out": {
+      "initial": 0.25164315792546765,
+      "true_coarse": 0.0030801907537992106,
+      "final": 0.01414402337744023,
+      "final_over_initial_squared_residual": 0.0031591895032946483
+    }
+  },
+  "wall_seconds": {
+    "observations": 2.1000803949991678,
+    "inversion": 80.79303150100077,
+    "initial_predictions": 1.2209521229997335,
+    "true_coarse_predictions": 1.1006476430002294,
+    "final_predictions": 1.1178744019998703
+  },
+  "geometry": {
+    "length": 800.0,
+    "ne": 16,
+    "observation_ne": 24,
+    "nt": 2000,
+    "dt": 0.0005,
+    "sources_zx": [
+      [
+        160,
+        160
+      ],
+      [
+        160,
+        640
+      ],
+      [
+        640,
+        160
+      ],
+      [
+        640,
+        640
+      ],
+      [
+        400,
+        160
+      ],
+      [
+        400,
+        640
+      ]
+    ],
+    "receivers_zx": [
+      [
+        120,
+        120
+      ],
+      [
+        120,
+        200
+      ],
+      [
+        120,
+        280
+      ],
+      [
+        120,
+        360
+      ],
+      [
+        120,
+        440
+      ],
+      [
+        120,
+        520
+      ],
+      [
+        120,
+        600
+      ],
+      [
+        120,
+        680
+      ],
+      [
+        200,
+        120
+      ],
+      [
+        200,
+        680
+      ],
+      [
+        280,
+        120
+      ],
+      [
+        280,
+        680
+      ],
+      [
+        360,
+        120
+      ],
+      [
+        360,
+        680
+      ],
+      [
+        440,
+        120
+      ],
+      [
+        440,
+        680
+      ],
+      [
+        520,
+        120
+      ],
+      [
+        520,
+        680
+      ],
+      [
+        600,
+        120
+      ],
+      [
+        600,
+        680
+      ],
+      [
+        680,
+        120
+      ],
+      [
+        680,
+        200
+      ],
+      [
+        680,
+        280
+      ],
+      [
+        680,
+        360
+      ],
+      [
+        680,
+        440
+      ],
+      [
+        680,
+        520
+      ],
+      [
+        680,
+        600
+      ],
+      [
+        680,
+        680
+      ]
+    ],
+    "training_shots": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "held_out_shots": [
+      4,
+      5
+    ],
+    "iterations": 20,
+    "source_frequency": 6.0,
+    "source_delay": 0.25,
+    "noise": 0.0,
+    "input_sha256": {
+      "vp_true.bin": "0e317e254dc80894ad4c8a2982de8f6e1db1b9c2cb95c5a8892f2dba3bd23905",
+      "rho.bin": "c09d0fddebb629e832cb48a95df5f445659392b80a883473400749188e17db7a",
+      "vs_true.bin": "7759ab7c3e48c6131114af1799cdf571897982caf1c54b46405f834db7666a88",
+      "vs_initial.bin": "2699185a0232cf803c90961b7ff1dc39cb1bd5375cc7f275442276e0ec8e13ef",
+      "wavelet.bin": "40b533dcec0ccfbf609928d964932aae35773264bcc6e960a75cd1a7b88d9fba",
+      "vp_initial.bin": "c09d0fddebb629e832cb48a95df5f445659392b80a883473400749188e17db7a",
+      "acqui.txt": "7a73410695f82447d44d2a8d232cf8dafa2a09c67610cd3eb9e43898bd6cb28a"
+    }
+  },
+  "anomaly_template_coefficients_vp_vs": [
+    [
+      0.8475597987218974,
+      0.020458701087156063
+    ],
+    [
+      -0.025261468408634347,
+      0.9661243439580808
+    ]
+  ],
+  "checkpoint_state_bytes_per_rank": 2704000,
+  "acceptance_checks": {
+    "all_requested_updates_accepted": true,
+    "training_residual_decreased": true,
+    "held_out_residual_decreased": true,
+    "both_model_errors_decreased": true,
+    "forward_reproduces_optimizer_ratio": true
+  }
+}

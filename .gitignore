@@ -1,0 +1,38 @@
+# Compiler products and local build directories
+*.o
+*.d
+*.mod
+*.x
+/bin/sem2d
+/build/
+/demo_checkpointing/main
+/demo_sem2d_viscoelastic/main
+
+# Python caches and editor backups
+__pycache__/
+*.py[cod]
+*~
+.#*
+
+# Generated legacy-example outputs (keep model/acquisition inputs)
+/run_fwd/dat_v*
+/run_fwd/ux.bin
+/run_fwd/uz.bin
+/run_fwd/topo.txt
+/run_topo/dat_v*
+/run_topo/gradient_*
+/run_topo/gvp.bin
+/run_topo/gvs.bin
+/run_topo/grho.bin
+/run_topo/data_weights.bin
+/run_topo/param_*
+/run_topo/iterate.txt
+/run_topo/ux*.bin
+/run_topo/uz*.bin
+/run_topo/*.ps
+/run_topo/snapshot
+/run_topo/topo.txt
+/demo_sem2d_viscoelastic/topo.txt
+/demo_sem2d_viscoelastic/ux.bin
+/demo_sem2d_viscoelastic/uz.bin
+/demo_sem2d_viscoelastic/uzux.txt
