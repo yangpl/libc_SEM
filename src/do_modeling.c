@@ -52,15 +52,14 @@ void setup_rho_cij(sim_t *sim);
 
 void write_data(acq_t *acq, sim_t *sim);
 
-
-
 void do_modeling(sim_t *sim, acq_t *acq)
 /*< perform forward modeling using SEM >*/
 {
-  int it, adj;
+  int it, adj, itcheck;
   double time_now, time_forward, time_extract;
   FILE *fp;
 
+  if(!getparint("itcheck", &itcheck)) itcheck = 500;
 
   if(sim->idat_vz == 1) {
     sim->dcal_vz = alloc2float(sim->nt, acq->nrec);
@@ -96,7 +95,7 @@ void do_modeling(sim_t *sim, acq_t *acq)
     time_extract += MPI_Wtime()-time_now;
     time_now = MPI_Wtime();
 	
-    if(iproc == 0 && it == 500){
+    if(iproc == 0 && it == itcheck){
       mesh_proj(acq, sim, 0, sim->fdrho, sim->fwd_uz);
       fp = fopen("uz.bin","wb");
       fwrite(sim->fdrho[0], sim->n12*sizeof(float),1,fp);

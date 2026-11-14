@@ -1,0 +1,31 @@
+===============================================================================
+mode=0 //0, forward modeling; 1, FWI; 2, RTM; 3, source inversion; 4, FWI gradient
+
+acquifile=/home/pyang/Documents/libc_SEM/run_fwd_topo/acqui.txt
+rhofile=/home/pyang/Documents/libc_SEM/run_fwd_topo/../run_fwd/models/rho.bin
+vpfile=/home/pyang/Documents/libc_SEM/run_fwd_topo/../run_fwd/models/vp.bin
+vsfile=/home/pyang/Documents/libc_SEM/run_fwd_topo/../run_fwd/models/vs.bin
+wltfile=/home/pyang/Documents/libc_SEM/run_fwd_topo/fricker.bin
+topofile=/home/pyang/Documents/libc_SEM/run_fwd_topo/topo.txt
+
+nt=5000 //number of time steps
+dt=0.00015 //temporal sampling
+n1=141 //size of input FD model
+n2=141 //size of input FD model
+d1=5
+d2=5
+xmin=0
+xmax=700
+ne1=25
+ne2=25
+freqmax=20
+itcheck=2500
+
+===============================================================================
+idat_vz=1
+idat_vx=1
+isrc_vz=1
+isrc_vx=0
+freesurf=1
+topography=1
+computing_box=0

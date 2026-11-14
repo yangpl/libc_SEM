@@ -68,7 +68,8 @@ test algebraic consistency; they are not dispersion-converged physical reference
 | `bin/sem2d` | Main executable produced by the build |
 | `tests/` | Analytic, replay, transpose, Taylor, optimizer and MPI regression checks |
 | `benchmarks/` | Independent forward references, reproducible multishot experiment, retained reports and figures |
-| `run_fwd/` | Supplied forward-modeling inputs and SU-based example script |
+| `run_fwd/` | Supplied forward-modeling inputs, SU-based example script and visualization |
+| `run_fwd_topo/` | Topographic forward example and visualization, using `topography=1` |
 | `run_fwi/` | Supplied models and a direct shell script for joint Vp/Vs FWI with topography |
 | `run_topo/` | Larger legacy example; its name does **not** imply working topographic FWI |
 | `demo_checkpointing/` | Standalone checkpoint-scheduling demo |
@@ -96,7 +97,15 @@ Run from the repository root:
 make -C src -j2
 ```
 
-This produces `bin/sem2d`. To select compiler/flags explicitly:
+This produces `bin/sem2d`. The CMake build from the remote repository is also
+available:
+
+```bash
+cmake -S . -B build -DCMAKE_C_COMPILER=mpicc -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j2
+```
+
+Both builds produce `bin/sem2d`. To select Make compiler/flags explicitly:
 
 ```bash
 make -C src clean
@@ -162,14 +171,10 @@ Run the template from the repository root:
 Edit [run.sh](run_fwi/run.sh) directly to set the surface, acquisition, sampling
 and optimizer parameters. Its embedded Python block creates input files; the
 shell runs `make` and both MPI solver commands. The default uses four shots,
-45 receivers per shot, a sinusoidal free surface, and 20 joint Vp/Vs updates
+45 receivers per shot, a sinusoidal free surface, and 50 joint Vp/Vs updates
 with fixed density. Outputs go to `run_fwi/results/`.
 
-For a short run in a fresh directory:
-
-```bash
-NITER=3 RUN_DIR=results_short ./run_fwi/run.sh
-```
+For a short run, set `niter=3` and `run_dir=./results_short` directly in `run_fwi/run.sh`, then run the script normally.
 
 See the [run_fwi guide](run_fwi/README.md) for custom inputs and output formats.
 The template uses `topography=1 freesurf=1 computing_box=0 dr=1`, with no
@@ -320,6 +325,7 @@ The legacy scripts instead use whitespace-split `$(cat inputpar.txt)`.
 | `ne1`, `ne2` | `60`, `64` | SEM element counts in z and x |
 | `N` | `4` | Polynomial order; supported values 2–6 |
 | `nt`, `dt` | `600`, `0.001` | Time steps and time interval |
+| `itcheck` | `500` | Zero-based step index for the mode 0 snapshot; choose an index below `nt` |
 | `freqmax` | Required | Highest relevant source frequency; approximately 2.5 times the Ricker peak frequency |
 | `cflmax` | `0.4` | Maximum permitted CFL number |
 | `freesurf` | `1` | Free top surface; `0` applies the absorbing boundary at the top |
@@ -421,7 +427,7 @@ reference but can require substantial memory.
 | File | Meaning |
 |---|---|
 | `dat_vz%04d`, `dat_vx%04d` | Mode 0 synthetic displacement data, one file per rank/component |
-| `uz.bin`, `ux.bin` | Mode 0 snapshots projected onto the input regular grid, written by rank 0 at step index 500; absent for shorter runs |
+| `uz.bin`, `ux.bin` | Mode 0 snapshots projected onto the input regular grid, written by rank 0 at `itcheck` (default 500); absent if that index is outside the recording |
 | `iterate.txt` | Mode 1 initial state and every accepted update, including the final update |
 | `param_final` | Accepted model in **logarithmic parameters on the SEM grid**, concatenated in `idxpar` order; mode 4 writes its evaluated model |
 | `gradient_final` | Gradient with respect to those log parameters; includes the fixed objective scaling in mode 1; never depth-preconditioned |
@@ -464,7 +470,7 @@ uz = np.fromfile("dat_vz0000", dtype=np.float32).reshape(nrec, nt)
 | Missing/short observed-data file | Generate data for every selected rank; verify receiver count, `nt`, enabled components and binary float32 layout |
 | CFL failure or invalid initial model | Check grid spacing, GLL order and velocities; reduce `dt` and regenerate matching wavelets/data; ensure positive density and `vp > vs > 0` |
 | Line search stops | Inspect `fwi.log`, bounds, source/data units and the initial model; start with `dr=1 computing_box=0`; more line-search trials alone do not resolve cycle skipping |
-| No snapshot file | Snapshots are currently hard-coded to step index 500 in forward mode |
+| No snapshot file | Set `itcheck` to an index below `nt`; the default snapshot index is 500 |
 | Unexpected topography behavior | Use `topography=1 freesurf=1 computing_box=0`; supply increasing `z x` samples covering the domain; check the acquisition against the surface sampled at element boundaries |
 
 The next publication-oriented stages are:

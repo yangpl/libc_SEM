@@ -14,14 +14,10 @@ From the repository root:
 Or from this folder: `./run.sh`. Requirements: MPI, FFTW, a C compiler, Make,
 Python and NumPy. Seismic Unix and Matplotlib are not needed.
 
-The default is **four shots, 20 joint Vp/Vs updates, nonflat free surface,
-fixed density, no regularization**. For a short run:
+The default is **four shots, 50 joint Vp/Vs updates, nonflat free surface,
+fixed density, no regularization**. For a short run, edit `niter=3` and `run_dir=./results_short` in `run.sh`, then run it normally.
 
-```bash
-NITER=3 RUN_DIR=results_short ./run_fwi/run.sh
-```
-
-Relative `RUN_DIR` paths are resolved inside `run_fwi`. The script refuses an
+Relative `run_dir` paths are resolved inside `run_fwi`. The script refuses an
 existing output directory to preserve previous results. Choose another name
 for another run. The default output is `run_fwi/results/`.
 

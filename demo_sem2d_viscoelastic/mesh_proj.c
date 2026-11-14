@@ -5,6 +5,72 @@
 */
 #include "cstd.h"
 
+static void sem_index_to_element_gll(int idx, int N, int ne, int *ie, int *igll)
+{
+    int elem = idx / N;
+
+    if (elem >= ne) {
+        *ie = ne - 1;
+        *igll = N;
+        return;
+    }
+
+    *ie = elem;
+    *igll = idx - elem * N;
+}
+
+static void clamp_fd_index(float coord, float dcoord, int ncoord, int *icell, float *weight)
+{
+    float grid_coord;
+    int cell;
+
+    grid_coord = coord / dcoord;
+    cell = (int)grid_coord;
+
+    if (cell <= 0) {
+        *icell = 0;
+        *weight = (ncoord > 1) ? grid_coord : 0.f;
+        if (*weight < 0.f) *weight = 0.f;
+        if (*weight > 1.f) *weight = 1.f;
+        return;
+    }
+    if (cell >= ncoord - 1) {
+        *icell = ncoord - 2;
+        *weight = 1.f;
+        return;
+    }
+
+    *icell = cell;
+    *weight = grid_coord - cell;
+}
+
+static void find_gll_interval(float ref, float *xi, int N, int *ileft, float *weight)
+{
+    int i;
+
+    if (ref <= xi[0]) {
+        *ileft = 0;
+        *weight = 0.f;
+        return;
+    }
+    if (ref >= xi[N]) {
+        *ileft = N - 1;
+        *weight = 1.f;
+        return;
+    }
+
+    for (i = 0; i < N; i++) {
+        if (ref <= xi[i + 1]) {
+            *ileft = i;
+            *weight = (ref - xi[i]) / (xi[i + 1] - xi[i]);
+            return;
+        }
+    }
+
+    *ileft = N - 1;
+    *weight = 1.f;
+}
+
 void mesh_proj(bool fd2sem, float ****coord, float **field_fd, float **field_sem, 
 		 float *topo, float *xi, float dz, float dx, 
 		 int ng1, int ng2, int ne1, int ne2, int N, int nnz, int nnx)
@@ -19,53 +85,48 @@ void mesh_proj(bool fd2sem, float ****coord, float **field_fd, float **field_sem
        z
        coordinates specified by (z0,x0), (z1,x1), (z2,x2), (z3,x3)
     */
-    float z0,x0,wz,wx,re1,re2,dxe,dze,zmin,zmax;
+    float z0,x0,wz,wx,xi_,eta_,dxe,dze,zmin,zmax,xmax;
+    float zc0,xc0,zc1,xc1,zc2,xc2,zc3,xc3;
     int i1,i2,iz,ix,ie1,ie2,igll1,igll2;
 
     dxe=coord[0][0][2][1]-coord[0][0][1][1];//[][][][z=0,x=1]
     zmax=coord[ne2-1][ne1-1][2][0];
+    xmax=coord[ne2-1][ne1-1][2][1];
 
     if(fd2sem){//from regular FD grid to irregular SEM mesh
-	memset(field_sem[0], 0, nnx*nnz*sizeof(float));//initialize with 0 everywhere
+	memset(field_sem[0], 0, ng1*ng2*sizeof(float));//initialize with 0 everywhere
 	for(i2=0; i2<ng2; i2++){
-	    ie2=i2/N;
-	    igll2=i2%N; 
-	    wx=0.5*(1.+xi[igll2]);
-	    zmin=(1.-wx)*topo[ie2] + wx*topo[ie2+1];//topo at [i2][i1]
+	    sem_index_to_element_gll(i2, N, ne2, &ie2, &igll2);
+	    eta_=xi[igll2];
+	    wx=0.5f*(1.f+eta_);
+	    zmin=(1.f-wx)*topo[ie2] + wx*topo[ie2+1];//topo at [i2][i1]
 
-	    for(i1=0; i1<ng1-1; i1++){
-		ie1=i1/N;
-		igll1=i1%N;
-		wz=0.5*(1.+xi[igll1]);
+	    for(i1=0; i1<ng1; i1++){
+		sem_index_to_element_gll(i1, N, ne1, &ie1, &igll1);
+		xi_=xi[igll1];
 
-		x0=coord[ie2][ie1][0][1];
-		z0=coord[ie2][ie1][0][0];
-		if(i2==ng2-1){//right edge
-		    ie2=ne2-1;
-		    igll2=N; 
-		    x0=coord[ie2][ie1][2][1];//=coord[ie2][ie1][3][1];
-		}
-		if(i1==ng1-1){//bottom edge
-		    ie1=ne1-1;
-		    igll1=N;
-		    z0=coord[ie2][ie1][2][0];//=coord[ie2][ie1][1][0];
-		}
-		
+		zc0=coord[ie2][ie1][0][0];
+		xc0=coord[ie2][ie1][0][1];
+		zc1=coord[ie2][ie1][1][0];
+		xc1=coord[ie2][ie1][1][1];
+		zc2=coord[ie2][ie1][2][0];
+		xc2=coord[ie2][ie1][2][1];
+		zc3=coord[ie2][ie1][3][0];
+		xc3=coord[ie2][ie1][3][1];
+
+		z0 = 0.25f * (   zc0 * (1.f-xi_)*(1.f-eta_) + zc1 * (1.f+xi_)*(1.f-eta_)
+			       + zc2 * (1.f+xi_)*(1.f+eta_) + zc3 * (1.f-xi_)*(1.f+eta_) );
+		x0 = 0.25f * (   xc0 * (1.f-xi_)*(1.f-eta_) + xc1 * (1.f+xi_)*(1.f-eta_)
+			       + xc2 * (1.f+xi_)*(1.f+eta_) + xc3 * (1.f-xi_)*(1.f+eta_) );
+
 		if(z0>=zmin){//only project values below the topography, above=0
-		    ix=x0/dx;
-		    if(ix+1>nnx) ix=nnx-1;
-		    else if(ix<=0) ix=0;
-		    iz=z0/dz;
-		    if(iz+1>nnz) iz=nnz-1;
-		    else if(iz<=0) iz=0;
+		    clamp_fd_index(x0, dx, nnx, &ix, &wx);
+		    clamp_fd_index(z0, dz, nnz, &iz, &wz);
 
-		    if(iz+1<=nnz && iz>=0 && ix+1<=nnx && ix>=0){
-			//bilinear interpolation at interior
-			field_sem[i2][i1]=(1.-wz)*(1.-wx)*field_fd[ix][iz] + (1-wz)*wx*field_fd[ix+1][iz]
-			    +wz*(1.-wx)*field_fd[ix][iz+1] + wz*wx*field_fd[ix+1][iz+1];
-		    }else{ //extend the boundary values
-			field_sem[i2][i1]=field_fd[ix][iz];
-		    }
+		    field_sem[i2][i1]=(1.f-wz)*(1.f-wx)*field_fd[ix][iz]
+			+(1.f-wz)*wx*field_fd[ix+1][iz]
+			+wz*(1.f-wx)*field_fd[ix][iz+1]
+			+wz*wx*field_fd[ix+1][iz+1];
 		}
 	    }
 	}
@@ -75,42 +136,35 @@ void mesh_proj(bool fd2sem, float ****coord, float **field_fd, float **field_sem
 	    for(iz=0; iz<nnz; iz++){
 		x0=ix*dx;
 		z0=iz*dz;
+		if(x0>xmax) x0=xmax;
+		if(z0>zmax) z0=zmax;
 		
-		ie2=x0/dxe;
-		re2=x0-ie2*dxe;
-		igll2=0;
-		if(re2>0){
-		    for(igll2=0; igll2<=N; igll2++){
-			if(0.5*(xi[igll2]+1)*dxe +ie2*dxe >x0) break;
-		    }
-		    igll2-=1;
-		}
-		wx=0.5*(xi[igll2]+1.);
-		i2=igll2+ie2*N;
+		ie2=(int)(x0/dxe);
+		if(ie2>=ne2) ie2=ne2-1;
+		wx=(x0-ie2*dxe)/dxe;
+		if(wx<0.f) wx=0.f;
+		if(wx>1.f) wx=1.f;
+		eta_=2.f*wx-1.f;
 
-		zmin=(1.-wx)*topo[ie2] + wx*topo[ie2+1];//topo at [i2][i1]
+		zmin=(1.f-wx)*topo[ie2] + wx*topo[ie2+1];//topo at [i2][i1]
 		if(z0>=zmin){//below the topography, above=0
 		    dze=(zmax-zmin)/ne1;
-		    ie1=(z0-zmin)/dze;
-		    re1=z0-zmin-ie1*dze;
-		    igll1=0;
-		    if(re1>0){
-			for(igll1=0; igll1<=N; igll1++){
-			    if(0.5*(xi[igll1]+1)*dze +ie1*dze >z0-zmin) break;
-			}
-			igll1-=1;
-		    }
-		    wz=0.5*(xi[igll1]+1.);
+		    ie1=(int)((z0-zmin)/dze);
+		    if(ie1>=ne1) ie1=ne1-1;
+		    wz=(z0-zmin-ie1*dze)/dze;
+		    if(wz<0.f) wz=0.f;
+		    if(wz>1.f) wz=1.f;
+		    xi_=2.f*wz-1.f;
+
+		    find_gll_interval(eta_, xi, N, &igll2, &wx);
+		    find_gll_interval(xi_, xi, N, &igll1, &wz);
+		    i2=igll2+ie2*N;
 		    i1=igll1+ie1*N;
 
-		    if(i1>=0 && i1+1<ng1 && i2>=0 && i2+1<ng2){
-			field_fd[ix][iz]=(1.-wx)*(1.-wz)*field_sem[i2][i1]
-			    +(1.-wx)*wz*field_sem[i2][i1+1]
-			    +wx*(1.-wz)*field_sem[i2+1][i1]
-			    +wx*wz*field_sem[i2+1][i1+1];
-		    }else{
-			field_fd[ix][iz]=field_sem[i2][i1];
-		    }
+		    field_fd[ix][iz]=(1.f-wx)*(1.f-wz)*field_sem[i2][i1]
+			+(1.f-wx)*wz*field_sem[i2][i1+1]
+			+wx*(1.f-wz)*field_sem[i2+1][i1]
+			+wx*wz*field_sem[i2+1][i1+1];
 		}
 	    }
 	}
@@ -161,4 +215,3 @@ void save_wavefield(char *filename, float **uz, float **ux, float ****coord,
     fclose(fp);
 
 }
-

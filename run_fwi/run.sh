@@ -4,7 +4,7 @@ set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 run_fwi_dir=$PWD
 
-# Edit the experiment here. NITER and RUN_DIR allow a short/separate run.
+# Edit the experiment here; choose a fresh run_dir for each run.
 nshot=4
 niter=50
 run_dir=./results

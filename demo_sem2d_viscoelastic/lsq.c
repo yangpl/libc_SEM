@@ -126,30 +126,8 @@ void lsq_lbfgs(int verb, float *yl_)
 	if(iter==0){//first iteration, no stored gradient
 	    flipsign(n, opt->g, opt->d);//descent direction=-gradient
 	}else{
-	    // allocate vector q and  rho, alpha in lbfgs_descent1()
-	    // they will be freed in lbfgs_descent2()
-	    opt->q=alloc1float(n);
-	    opt->rho=alloc1float(opt->kpair);
-	    opt->alp=alloc1float(opt->kpair);
-
 	    lbfgs_update(n, opt->x, opt->g, opt->sk, opt->yk, opt);
-	    /* 1. preconditioned lbfgs alg
-	    //1st loop of two-loop recursion
-	    opt->loop1=lbfgs_descent1(n, opt->g, opt->q, opt->rho, opt->alp, opt->sk, opt->yk, opt);
-	    if(opt->preco) {//precondition
-
-	    }
-	    //2nd loop of two-loop recursion if 1st loop was done
-	    if(opt->loop1) lbfgs_descent2(n, opt->g, opt->q, opt->rho, opt->alp, opt->sk, opt->yk, opt);
-	    flipsign(n, opt->q, opt->d); //descent direction d=-q where q=H^{-1}g
-	    */
-	    // 2. unpreconditioned lbfgs alg
 	    lbfgs_descent(n, opt->g, opt->d, opt->sk, opt->yk, opt);
-
-	    // free allocated vector q and rho, alpha in lbfgs_descent2()
-	    free1float(opt->q);
-	    free1float(opt->alp);
-	    free1float(opt->rho);
 	} 
 	lbfgs_save(n, opt->x, opt->g, opt->sk, opt->yk, opt);
 	line_search(n, opt->x, opt->g, opt->d, lsq_fg, opt);
