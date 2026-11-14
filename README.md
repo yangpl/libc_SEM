@@ -507,8 +507,9 @@ The [SEM tutorial notes](doc/sem_notes.pdf) provide background derivations;
 [numerical_validation.md](doc/numerical_validation.md) describes the repaired
 discrete implementation.
 
-Copyright (c) Pengliang Yang, 2018, Université Grenoble Alpes;
+Copyright (c) Pengliang Yang, 2018, Université Grenoble Alpes, France;
 updated 2023, Harbin Institute of Technology, China.
+updated 2026, Laoshan Laboratory, China
 
 Homepage: https://yangpl.wordpress.com
 
