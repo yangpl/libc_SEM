@@ -1,0 +1,7 @@
+/build/
+/sem2d
+/tests/build/
+/generated/
+__pycache__/
+/results/
+/tapStack*
