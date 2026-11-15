@@ -5,13 +5,13 @@ TAPENADE ?= $(TAPENADE_HOME)/bin/tapenade
 ADKIT = $(TAPENADE_HOME)/ADFirstAidKit
 CPPFLAGS += -I../include -I. -I$(ADKIT)
 LDLIBS += -lfftw3 -lm -lpthread
-SHARED = cstd opt acq_init_close sim_init_close mesh_init_proj langrange_gll \
+CORE = cstd opt acq_init_close sim_init_close mesh_init_proj langrange_gll \
   mass_matrix_init setup_rho_cij examine_dt_dx computing_box timestepping \
   apply_abc extract_wavefield read_write_data setup_data_weight log_exp_scaling
 LOCAL = main do_fwi do_modeling fg_fwi engine sem_objective
 AD_NAMES = sem_objective_b sem_step_b sem_material_b
-OBJ = $(addprefix build/,$(addsuffix .o,$(SHARED) $(LOCAL) $(AD_NAMES) sem_step sem_material adStack adBinomial))
-PRIMAL_INPUT = ../src/timestepping.c ../src/apply_abc.c ../src/setup_rho_cij.c ../src/mass_matrix_init.c
+OBJ = $(addprefix build/,$(addsuffix .o,$(CORE) $(LOCAL) $(AD_NAMES) sem_step sem_material adStack adBinomial))
+PRIMAL_INPUT = timestepping.c apply_abc.c setup_rho_cij.c mass_matrix_init.c
 GEN_OUTPUT = generated/.stamp generated/sem_objective_b.c generated/sem_step_b.c \
   generated/sem_material_b.c generated/sem_primal_b.h generated/sem_primal.h \
   generated/sem_objective_ad.h generated/sem_step.c generated/sem_material.c
@@ -25,9 +25,6 @@ $(GEN_OUTPUT) &: sem_objective.c shot.h prepare_primal.py repair_generated.py ge
 	sh generate_ad.sh $(TAPENADE)
 	touch generated/.stamp
 build/%.o: %.c generated/sem_primal.h generated/sem_objective_ad.h
-	mkdir -p build
-	$(CC) $(CPPFLAGS) $(CFLAGS) -MMD -MP -c $< -o $@
-build/%.o: ../src/%.c
 	mkdir -p build
 	$(CC) $(CPPFLAGS) $(CFLAGS) -MMD -MP -c $< -o $@
 build/%.o: generated/%.c generated/sem_primal_b.h

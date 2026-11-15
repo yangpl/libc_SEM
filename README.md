@@ -5,7 +5,7 @@ full-waveform inversion (FWI). It uses Gauss–Lobatto–Legendre (GLL) spectral
 elements, explicit time stepping, and a discrete adjoint for gradients with
 respect to density, P-wave velocity and S-wave velocity.
 
-**Status recorded: 2026-11-14.** The numerical repair stage and first forward
+**Status recorded: 2026-11-15.** The numerical repair stage and first forward
 accuracy/multishot benchmark stage are complete. The discrete forward/adjoint
 implementation passes its regression suite. Analytic homogeneous references
 and a four-shot joint Vp/Vs inversion now provide additional physical and
@@ -13,17 +13,56 @@ recovery evidence. A joint Vp/Vs template with an input nonflat free surface is
 also available in `run_fwi`. Independent topographic accuracy and harder
 acquisition/noise tests remain necessary before publication claims are supported.
 
+The [full-misfit Tapenade implementation](src_tapenade/README.md) in
+`src_tapenade` keeps the optimizer independent and differentiates the complete
+elastic Vp/Vs misfit, including Tapenade's binomial checkpointing time loop.
+Build it with `make -C src_tapenade`; the executable is `src_tapenade/sem2d`.
+It owns its C sources and tests, shares only `include/` with `src`, and builds
+without the `src/` directory present.
+The complete [Tapenade guide and validation](#tapenade-full-misfit-ad-guide)
+are included below, alongside the original solver documentation.
+
+## Choose an implementation
+
+| Feature | `src` | `src_tapenade` |
+|---|---|---|
+| Executable | `bin/sem2d` | `src_tapenade/sem2d` |
+| Physics | Elastic P–SV | Same elastic P–SV physics |
+| Inverted parameters | Density, Vp, Vs (`idxpar=0,1,2`) | Vp, Vs (`idxpar=1,2`); density fixed |
+| Optimizer coordinates | Natural logarithms of selected parameters | Natural logarithms of selected velocities |
+| Misfit derivatives | Handwritten discrete adjoint and material derivatives | Complete per-shot misfit differentiated by Tapenade |
+| Time-loop checkpointing | `src/checkpointing.c` | Tapenade-generated `BINOMIAL-CKP` actions and `adBinomial` runtime |
+| Optimizer | Independent L-BFGS and line search | Same independent optimizer framework |
+| Gradient sampling | `dr=1` exact; `dr>1` approximate | `dr=1` required |
+| Checkpoint budget | `1 <= nc <= nt/dr`; `nc=nt` gives full storage at `dr=1` | `nsnap` or alias `nc`: 1–98; `nt=1` also permits zero |
+| Build | Make or root CMake | `make -C src_tapenade` |
+| Regression command | `python3 tests/run_tests.py` | `make -C src_tapenade check` |
+
+Both implementations support MPI shots, nonflat free surfaces, data weights and
+mutes, physical bounds, and depth preconditioning. Their input/output formats
+agree for supported controls. The checkpoint-budget conventions differ; do not
+use `nc=nt` as a full-storage setting for the Tapenade executable.
+
+Navigate to [build instructions](#requirements-and-build),
+[regression tests](#run-the-regression-suite),
+[topographic FWI](#joint-vpvs-inversion-with-topography),
+[the one-shot quick start](#quick-start-regenerate-data-and-invert-one-shot),
+[input formats](#parameters-and-input-formats), [outputs](#read-the-outputs), or
+the [complete Tapenade guide](#tapenade-full-misfit-ad-guide), including its
+[call trees](#tapenade-runtime-call-tree) and [validation](#tapenade-validation).
+
 ## Current status
 
 | Component | Current implementation and evidence |
 |---|---|
 | Elastic forward solver | 2D isotropic P–SV, polynomial orders `N=2..6`, diagonal mass, explicit drift–kick–drift stepping, free or absorbing top boundary |
 | Geometry | Structured quadrilateral mesh with flat or input nonflat free surface (`topography=1`); shifted-origin projection, nonflat discrete gradients and replay tested |
-| FWI | Discrete derivatives for `rho`, `vp`, `vs`, including GLL quadrature, mass and absorbing-boundary contributions; logarithmic inversion parameters |
+| FWI in `src` | Discrete derivatives for `rho`, `vp`, `vs`, including GLL quadrature, mass and absorbing-boundary contributions; logarithmic inversion parameters |
 | Optimization | L-BFGS; Wolfe search without bounds, projected Armijo search with bounds; optional positive depth preconditioning of search directions |
-| Checkpointing | Binomial scheduling; replay and gradients agree bit for bit with full storage in the regression cases |
+| Checkpointing | Handwritten scheduling in `src`; generated binomial scheduling in `src_tapenade`; both validated against their full-storage/full-tape references |
+| Full-misfit AD | Tapenade generates Vp/Vs derivatives through material setup, propagation, receiver sampling, weighting and misfit; independent optimizer; sanitizer, Taylor and MPI FWI checks pass |
 | Parallelism | One shot per MPI rank; objectives and gradients summed across ranks; two-rank summation and four distinct training shots tested |
-| Approximate acceleration | Gradient decimation and expanding computation regions are available but disabled by the verified defaults |
+| Approximate acceleration | In `src`, gradient decimation and expanding computation regions are available but disabled by the verified defaults |
 | Viscoelasticity | Separate forward demo with relaxation mechanisms and nonflat geometry; not integrated into main FWI |
 | RTM and source inversion | Modes 2 and 3 dispatch to unfinished placeholders; do not use them as working workflows |
 
@@ -63,7 +102,11 @@ test algebraic consistency; they are not dispersion-converged physical reference
 
 | Directory | Contents |
 |---|---|
-| `src/` | Main solver, discrete adjoint, checkpointing, optimization and Makefile |
+| `src/` | Elastic solver, handwritten discrete adjoint, checkpointing, optimization and Makefile |
+| `src_tapenade/` | Complete elastic Vp/Vs misfit AD, generated binomial checkpointing, independent optimizer, call-tree documentation and validation |
+| `src_tapenade/generated/` | Reviewable primal kernels, Tapenade adjoints, headers and repair records |
+| `src_tapenade/tests/` | Whole-misfit Taylor tests, binomial runtime instrumentation, full-tape equivalence and MPI FWI checks |
+| `src_tapenade/sem2d` | Tapenade executable produced by its Makefile |
 | `include/` | Simulation, acquisition and optimization structures |
 | `bin/sem2d` | Main executable produced by the build |
 | `tests/` | Analytic, replay, transpose, Taylor, optimizer and MPI regression checks |
@@ -97,15 +140,25 @@ Run from the repository root:
 make -C src -j2
 ```
 
-This produces `bin/sem2d`. The CMake build from the remote repository is also
-available:
+This produces `bin/sem2d`. To build the complete Tapenade implementation:
+
+```bash
+make -C src_tapenade -j4
+```
+
+This produces `src_tapenade/sem2d` and additionally requires GNU Make 4.3+,
+Python 3, Java and Tapenade 3.16. Set `TAPENADE_HOME=/path/to/tapenade` if it is
+not discoverable on `PATH`; `TAPENADE` can override the generator separately.
+See [generation and runtime details](#tapenade-files-and-reproducible-generation).
+
+The root CMake build targets the handwritten `src` implementation:
 
 ```bash
 cmake -S . -B build -DCMAKE_C_COMPILER=mpicc -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j2
 ```
 
-Both builds produce `bin/sem2d`. To select Make compiler/flags explicitly:
+Both `src` Make and root CMake builds produce `bin/sem2d`. To select Make compiler/flags explicitly:
 
 ```bash
 make -C src clean
@@ -138,6 +191,17 @@ it enabled. To test an optimized build without sanitizers:
 ```bash
 TEST_CFLAGS='-O2 -g' python3 tests/run_tests.py
 ```
+
+Run the separate whole-misfit AD suite with:
+
+```bash
+make -C src_tapenade check
+```
+
+It generates a full-tape AD reference, tests snapshot budgets and complete
+misfit derivatives, and exercises the independent optimizer with MPI. See the
+[Tapenade validation results](#tapenade-validation) for its scope and metrics.
+Both suites need MPI access to local sockets.
 
 ## Run forward accuracy and multishot benchmarks
 
@@ -174,7 +238,24 @@ shell runs `make` and both MPI solver commands. The default uses four shots,
 45 receivers per shot, a sinusoidal free surface, and 50 joint Vp/Vs updates
 with fixed density. Outputs go to `run_fwi/results/`.
 
-For a short run, set `niter=3` and `run_dir=./results_short` directly in `run_fwi/run.sh`, then run the script normally.
+For a short run with the handwritten adjoint:
+
+```bash
+NITER=3 RUN_DIR=./results_short bash run_fwi/run.sh
+```
+
+For the same experiment using the complete Tapenade misfit adjoint:
+
+```bash
+NITER=3 bash src_tapenade/run_fwi.sh
+```
+
+The latter writes to `src_tapenade/results/`. `NPROC` selects the number of
+shots/ranks, and `RUN_DIR` selects a fresh output directory. Relative paths are
+resolved by the shared script inside `run_fwi`; use an absolute path to avoid
+ambiguity. Existing result directories are refused. `SEM_SOURCE` and
+`SEM_BINARY` can select a source directory and executable directly in the shared
+script.
 
 See the [run_fwi guide](run_fwi/README.md) for custom inputs and output formats.
 The template uses `topography=1 freesurf=1 computing_box=0 dr=1`, with no
@@ -245,6 +326,11 @@ scratch directory to a permanent location if you want to retain the experiment.
 For longer runs, change `niter`; three updates only check that the workflow works.
 Each new run in the same directory overwrites its corresponding output files.
 
+To run this one-shot experiment with Tapenade, build `src_tapenade` and replace
+both executable paths with `"$repo_dir/src_tapenade/sem2d"`. Keep `idxpar=1`
+(or use `idxpar=1,2` with an initial Vs model), `dr=1`, and a valid Tapenade
+snapshot budget. Data must be regenerated for the chosen experiment as above.
+
 ### Evaluate one gradient
 
 Continue in the same Bash session after the quick start. Use a separate output
@@ -260,6 +346,10 @@ cp dat_vz0000 dat_vx0000 gradient/
     dxwdat=100 xwdat=0,0.3,0.7,1,1 muteopt=0 > gradient.log 2>&1
 )
 ```
+
+The command above uses `src` and includes density. For `src_tapenade`, use
+`idxpar=1,2` and its executable; it writes `gvp.bin` and `gvs.bin` with fixed
+density and does not produce `grho.bin`.
 
 Mode 4 writes the unscaled objective gradient in logarithmic parameters to
 `gradient_final`, the corresponding log model to `param_final`, and physical
@@ -314,7 +404,7 @@ The legacy scripts instead use whitespace-split `$(cat inputpar.txt)`.
 | `0` | Forward modeling; writes synthetic observations |
 | `1` | Medium-parameter FWI |
 | `4` | One objective/gradient evaluation |
-| `2`, `3` | Unfinished RTM/source-inversion dispatch; not operational |
+| `2`, `3` | Unfinished in `src`; explicitly rejected by `src_tapenade` |
 
 ### Simulation parameters
 
@@ -342,8 +432,10 @@ velocity, time and density, conventionally m, m/s, s and kg/m³.
 `freqmax` is used for resolution diagnostics; it does not filter the wavelet or
 data or implement multiscale inversion. The points-per-wavelength value is
 printed but not enforced, so choose the mesh using a convergence study.
-The default source is a vertical point force. Moment-tensor source code also
-exists, but it is not covered by the present regression suite.
+The default source is a vertical point force. Moment-tensor strengths are
+specified with `mxx`, `mzz` and `mzx`. The full-misfit Tapenade suite checks mixed
+force/moment sources and separate receiver components; these discrete-consistency
+checks do not replace an independent physical source-validation study.
 
 **Acquisition:** an ASCII file with six numeric columns per row:
 
@@ -385,6 +477,43 @@ trace headers. `idat_su` is parsed but does not enable SU-format input.
 
 ### Inversion parameters
 
+**Both `src` and `src_tapenade` optimize natural-log velocities:**
+`x_vp = ln(vp)` and `x_vs = ln(vs)`. Use `idxpar=1,2` for joint Vp/Vs
+inversion. Initialization takes the logarithm of the physical SEM-node model;
+each objective evaluation recovers `vp = exp(x_vp)` and `vs = exp(x_vs)`
+before forward modeling. L-BFGS updates and line searches operate in these
+logarithmic coordinates. Density inversion in `src` similarly uses `ln(rho)`.
+
+The optimizer gradient includes the corresponding chain rule:
+
+$$
+\frac{\partial J}{\partial x_{vp}} = v_p\frac{\partial J}{\partial v_p},
+\qquad
+\frac{\partial J}{\partial x_{vs}} = v_s\frac{\partial J}{\partial v_s}.
+$$
+
+In `src`, the discrete adjoint supplies the physical-parameter derivatives.
+In `src_tapenade`, Tapenade differentiates the complete physical misfit with
+respect to Vp/Vs, including its binomial-checkpointed propagation; the optimizer
+callback then applies the log-coordinate chain rule. The conversions are in
+[src/fg_fwi.c](src/fg_fwi.c) and
+[src_tapenade/fg_fwi.c](src_tapenade/fg_fwi.c), with initialization and bounds
+handled by each implementation's `do_fwi.c`.
+
+**Supply `vpfile`, `vsfile`, `minpar` and `maxpar` in physical velocity units;
+do not take their logarithms yourself.** Both implementations internally
+convert positive physical bounds to log bounds. On output, `param_final`
+contains natural-log SEM-node parameters and `gradient_final` contains their
+log-coordinate gradients (including fixed objective scaling in mode 1).
+`gvp.bin` and `gvs.bin` contain physical-velocity derivatives before that
+conversion. See [Read the outputs](#read-the-outputs) for layouts and how to
+recover physical models.
+
+The defaults below describe `src`. For `src_tapenade`, `idxpar` accepts only
+1 and 2, `dr` must be 1, and `nc` aliases the Tapenade `nsnap` budget (1–98;
+zero also allowed for `nt=1`). When both `nc` and `nsnap` are provided, they
+must agree. Other optimizer and data-weight controls are shared.
+
 | Parameter | Default | Meaning |
 |---|---|---|
 | `idxpar` | Required | Ordered parameter list: `0=rho`, `1=vp`, `2=vs`; no duplicates |
@@ -420,7 +549,9 @@ Use `dr=1 computing_box=0` for baseline validation. Increasing `dr` changes the
 gradient approximation. Enabling `computing_box` can change the propagation
 operator and introduces model-dependent region selection. Measure these errors
 before trading accuracy for speed. `nc=nt` with `dr=1` gives a full-storage
-reference but can require substantial memory.
+reference for `src` but can require substantial memory. The Tapenade regression
+instead generates a separate full-tape reverse as its reference; changing
+`nsnap` changes the recomputation budget without changing the exact gradient.
 
 ## Read the outputs
 
@@ -449,7 +580,10 @@ print("SEM shape (x, z):", vp_sem.shape)
 print("Vp range:", vp_sem.min(), vp_sem.max())
 ```
 
-For `idxpar=0,1,2`, reshape to `(3, ng2, ng1)`; the blocks are rho, Vp and Vs.
+For `src` with `idxpar=0,1,2`, reshape to `(3, ng2, ng1)`; the blocks are rho,
+Vp and Vs. For either implementation with `idxpar=1,2`, reshape to
+`(2, ng2, ng1)`; the blocks are Vp and Vs. The Tapenade executable writes only
+Vp/Vs physical gradients and corresponding preconditioned diagnostic files.
 SEM nodes have nonuniform GLL spacing within each element. `param_final` cannot
 be passed directly as a regular-grid `vpfile`: exponentiate the appropriate
 block and interpolate it back to the intended input grid first.
@@ -461,10 +595,394 @@ nt, nrec = 2000, 135  # first shot of the supplied quick-start acquisition
 uz = np.fromfile("dat_vz0000", dtype=np.float32).reshape(nrec, nt)
 ```
 
+## Tapenade full-misfit AD guide
+
+This section includes the complete implementation guide, call trees and merged
+validation report from [src_tapenade/README.md](src_tapenade/README.md). It applies
+to the elastic Vp/Vs executable `src_tapenade/sem2d`, with fixed density and
+geometry. Run shell commands from the repository root unless indicated otherwise.
+
+### Tapenade build and run
+
+Run these commands from the repository root:
+
+```bash
+make -C src_tapenade -j4
+make -C src_tapenade check
+NITER=3 bash src_tapenade/run_fwi.sh
+```
+
+The executable is `src_tapenade/sem2d`. The launcher uses the existing
+`run_fwi` topographic experiment and writes into `src_tapenade/results/`.
+`NITER`, `NPROC` and `RUN_DIR` override iteration count, shot count and output
+directory. Choose a fresh result directory; the template rejects existing ones.
+The small automated tests are much cheaper than this supplied-model experiment.
+
+Existing forward templates can select this executable through `BIN`, e.g.
+from `run_fwd`: `BIN=../src_tapenade/sem2d bash run.sh`.
+
+### Tapenade runtime call tree
+
+The following tree shows the main calls and their execution order. Bracketed
+entries describe loops or inline operations, rather than additional C functions.
+All C sources, including setup, I/O and optimizer functions, are local to
+`src_tapenade/`. Only `include/` is shared with `src/`. File labels in the trees
+and table below are relative to `src_tapenade/` unless otherwise indicated.
+
+```text
+main()                                                    main.c
+├── MPI_Init(), initargs()
+├── sim_init(), acq_init(), mesh_init()
+├── mesh_proj()                                           regular-grid models → SEM nodes
+├── [mode=0] do_modeling()                                 do_modeling.c
+│   ├── timestepping_init(), setup_rho_cij(), examine_dt_dx()
+│   ├── computing_box_init()
+│   ├── mass_matrix_init(), mass_matrix_abc(), mass_matrix_inverse()
+│   ├── engine_init()                                     fixed acquisition and workspaces
+│   ├── [forward time loop]
+│   │   ├── engine_step()
+│   │   │   └── sem_step()                                generated/sem_step.c (primal)
+│   │   ├── extract_wavefield()                           receiver displacement samples
+│   │   └── [snapshot time] mesh_proj(), fwrite()
+│   ├── write_data()
+│   └── engine_close(), computing_box_close(), timestepping_close()
+├── [mode=1 or 4] do_fwi()                                 do_fwi.c
+│   ├── fg_fwi_init()                                     fg_fwi.c
+│   │   ├── engine_init()
+│   │   ├── read_data(), setup_data_weight()
+│   │   └── mass_matrix_init()                            cache passive geometry
+│   ├── log_exp_scaling(), [optional] boundx()
+│   ├── fg_fwi(x, g)                                      initial cost and gradient; see below
+│   ├── [mode=1: optimization loop]
+│   │   ├── lbfgs_update(), lbfgs_descent1(), lbfgs_descent2()
+│   │   ├── [optional] precondition()
+│   │   ├── flipsign(), [project direction at bounds]
+│   │   ├── lbfgs_save()
+│   │   ├── line_search(..., fg_fwi, ...)                  opt.c
+│   │   │   └── fg_fwi(x_trial, g_trial)                   repeated trial evaluations
+│   │   └── [write accepted model, gradient and iteration history]
+│   └── fg_fwi_close()
+│       └── engine_close()
+└── sim_close(), acq_close(), MPI_Finalize()
+```
+
+The first optimization iteration uses the negative gradient; later iterations
+use the L-BFGS history. Mode 4 returns after the initial cost/gradient evaluation
+and output. The complete callback and generated reverse path are:
+
+```text
+fg_fwi(x, g)                                              fg_fwi.c
+├── [exp(log-velocity), validate physics and CFL]
+├── setup_rho_cij(), examine_dt_dx(), computing_box_init()
+├── engine_objective(..., gradient=1, gvp, gvs)             engine.c
+│   ├── sem_objective()                                   sem_objective.c: primal value
+│   │   ├── sem_material()                               stiffness and inverse boundary mass
+│   │   ├── [initialize state and scalar cost]
+│   │   └── [time loop] misfit_step()
+│   │       ├── sem_step()                               elastic propagation and source
+│   │       └── [receiver interpolation, weighting and misfit sum]
+│   └── sem_objective_b(..., fcostb=1, ...)                generated/sem_objective_b.c
+│       ├── sem_material_nodiff()                         primal material setup for reversal
+│       ├── [initialize state and scalar cost]
+│       ├── adBinomial_init(nt, nsnap, 0)
+│       ├── [generated action loop] adBinomial_next()
+│       │   ├── [save/restore] adStack push/pop/repeat operations
+│       │   ├── [advance] misfit_step_nodiff()
+│       │   │   └── sem_step_nodiff()
+│       │   ├── [reverse turn] misfit_step_b()
+│       │   │   ├── sem_step_nodiff()                     reconstruct state for sampling
+│       │   │   ├── [generated misfit and receiver transpose]
+│       │   │   └── sem_step_b()                          generated time-step reverse
+│       │   └── [if the loop ends during advance] adBinomial_resize()
+│       └── sem_material_b()                             generated material chain rule
+├── computing_box_close()
+├── MPI_Allreduce()                                       sum shot cost, dJ/dVp and dJ/dVs
+├── [write gvp.bin and gvs.bin]
+└── [convert to log-velocity gradient; apply fixed FWI scaling]
+```
+
+The `_b` functions are reverse routines generated by Tapenade; `_nodiff`
+functions are generated primal copies used during replay. The action branches
+above are selected by the binomial runtime, rather than executed in a fixed
+sequence. The optimizer calls only `fg_fwi`; all reverse propagation and
+checkpoint actions stay inside the generated whole-objective reverse.
+
+### Tapenade independent optimizer and AD boundary
+
+```mermaid
+flowchart TD
+  A[do_fwi: L-BFGS, bounds, line search] --> B[fg_fwi: optimizer callback]
+  B --> C[sem_objective: primal scalar misfit]
+  B --> D[sem_objective_b: whole-misfit reverse]
+  D --> E[Tapenade-generated binomial schedule and replay]
+  E --> F[Generated receiver, time-step and material derivatives]
+  B --> G[MPI shot sum and optimizer coordinate scaling]
+```
+
+`do_fwi.c` follows the independent optimizer framework from `src` and uses the
+local `opt.c`. Its callback accepts a model vector and returns a scalar
+cost plus gradient. Parameter bounds, trial rejection, preconditioning and
+line-search decisions remain outside AD.
+
+`fg_fwi.c` converts logarithmic optimizer coordinates to physical velocities,
+validates the model, calls the primal and **one whole-objective reverse routine**,
+reduces shot results with MPI, and converts `dJ/dv` to `dJ/dlog(v)` by multiplying
+by velocity. There is no reverse-time loop, residual injection, physical
+parameter chain rule or checkpoint scheduler in this callback.
+
+The single differentiation command is:
+
+```text
+tapenade -reverse -head 'sem_objective(fcost)/(vp,vs)' ...
+```
+
+`sem_objective.c` contains the differentiated calculation:
+
+1. Construct stiffness, mass and velocity-dependent absorbing-boundary mass.
+2. Initialize displacement, velocity and scratch arrays.
+3. Propagate the complete time loop.
+4. Sample both enabled receiver components with GLL interpolation.
+5. Accumulate `0.5 * sum((weight * (prediction - observation))^2)` in double precision.
+
+It includes the final recorded sample and has no time-quadrature factor, matching
+`src`. Tapenade generates the receiver transpose, the two factors of data weight,
+the wavefield adjoint, and the complete material chain rule. Absorbing-edge Vp/Vs
+are active, with no edge mask.
+
+The optimizer uses an explicit primal evaluation because reverse AD can discard
+the returned primal scalar. Both evaluations use the same `sem_objective` code.
+This adds a primal pass; no separate objective formula is maintained.
+
+### Tapenade binomial checkpointing
+
+The primal time loop has this directive:
+
+```c
+/* $AD BINOMIAL-CKP nt nsnap 0 */
+for (it = 0; it < nt; it++) {
+    misfit_step(...);
+}
+```
+
+Tapenade emits the `adBinomial_init`, `adBinomial_next`, save/restore, replay and
+reverse actions. The generated code uses `adStack` and `adBinomial` from the
+Tapenade runtime. `src/checkpointing.c`, `src/adjoint_step.c`,
+`src/adjoint_source.c`, `src/build_gradient.c` are not linked.
+
+`nsnap` sets the Tapenade snapshot budget. `nc` is accepted as an alias for
+compatibility with existing parameter files; both must agree when supplied.
+For this runtime, use `1..98` snapshots for `nt>1`; `nt=1` also permits zero.
+The default is approximately `log2(nt)`, capped at 98. This is Tapenade's budget,
+not the checkpoint-slot convention of `src`. Exact gradients require `dr=1`;
+other values are rejected instead of producing a sampled gradient.
+
+The checkpoint state consists of explicit contiguous wavefield and scratch
+arrays. Density, model parameters, source wavelet, acquisition stencils,
+observations, weights and geometry remain available as fixed inputs. The source
+interpolation weights are prepared once; the original force and moment-tensor
+expressions stay in the differentiated primal step, preserving numerical order.
+
+### Tapenade files and reproducible generation
+
+| File | Responsibility |
+|---|---|
+| `main.c`, `do_fwi.c` | Dispatch and independent optimization framework |
+| `opt.c`, `cstd.c` | Local optimizer and allocation/argument utilities |
+| `sim_init_close.c`, `acq_init_close.c`, `mesh_init_proj.c`, `langrange_gll.c` | Local simulation, acquisition, mesh and GLL setup |
+| `timestepping.c`, `apply_abc.c`, `setup_rho_cij.c`, `mass_matrix_init.c` | Local primal expressions and material/geometry setup |
+| `read_write_data.c`, `setup_data_weight.c`, `extract_wavefield.c` | Local data I/O, weights and receiver sampling |
+| `fg_fwi.c` | Thin cost/gradient callback, MPI reduction and optimizer scaling |
+| `sem_objective.c` | Complete scalar objective and binomial-AD time loop |
+| `engine.c`, `shot.h` | Workspaces and fixed survey preparation; calls the whole reverse |
+| `do_modeling.c` | Forward workflow using the same primal SEM step |
+| `prepare_primal.py` | Adapt local primal expressions to explicit contiguous AD arrays |
+| `generate_ad.sh` | Run one whole-objective Tapenade differentiation |
+| `repair_generated.py` | Reproducible C storage/API fixes for Tapenade 3.16 |
+| `prepare_runtime.py` | Create the local alignment-safe `adStack.c` runtime copy |
+| `generated/` | Reviewable primal kernels, generated adjoints, repair counts and diagnostics |
+| `tests/` | Whole-objective Taylor tests, runtime instrumentation and FWI regression |
+
+The material primal assembles density mass using cached geometric Jacobians;
+stiffness, boundary corrections and the time-step expressions come from the
+local C files. These and the geometry, acquisition, I/O and optimizer utilities
+were copied from `src` and are now maintained independently. Builds and AD
+generation read only `src_tapenade`, the shared `include` headers and installed
+dependencies, with objects under `src_tapenade/build/`.
+
+The generation and build dependencies are:
+
+```text
+make
+├── generate_ad.sh
+│   ├── prepare_primal.py
+│   │   └── local primal expressions → generated/sem_step.c, sem_material.c, sem_primal.h
+│   ├── tapenade -reverse -head 'sem_objective(fcost)/(vp,vs)'
+│   │   └── sem_objective.c + primal kernels → whole-objective reverse and callees
+│   └── repair_generated.py
+│       └── repaired generated C, sem_objective_ad.h and repairs.txt
+├── prepare_runtime.py
+│   └── installed adStack.c → build/adStack.c
+└── compile and link local drivers, local utilities, primal/AD code and runtimes
+    └── sem2d
+```
+
+Tapenade 3.16 emits incomplete scalar snapshots at some nested C calls, even
+though the binomial loop checkpoints have correct extents. The repair script
+replaces these snapshots with the declared full-array lengths, supplies addresses
+to `adBinomial_next`, and removes spurious file-scope `UnknownType n/p`
+declarations. It does **not** edit derivative arithmetic, residuals, checkpoint
+actions, their ordering or the binomial schedule. Counts are recorded in
+`generated/repairs.txt`. `misfit_step` keeps sampling with propagation so every
+reverse call recomputes the correct receiver residual.
+
+The packed `adStack` runtime supplied with this Tapenade release also uses
+potentially misaligned `double` loads/stores. `prepare_runtime.py` creates a
+local runtime source in `build/`, replacing only these two accesses with
+`memcpy`. This preserves the tape bytes and behavior while passing alignment
+sanitizers. The installed Tapenade runtime is never edited.
+
+Edit primal code or generation scripts rather than `*_b.c`. The Makefile
+regenerates adjoints when the primal inputs change. `make -C src_tapenade adjoint` only generates
+code; `make -C src_tapenade clean` removes generated code and diagnostics,
+build/test binaries, objects and Python caches. The next build regenerates
+them from the retained sources and scripts. Simulation results are preserved.
+
+### Tapenade requirements and supported controls
+
+To build and run the regression independently of the rest of the repository,
+keep these sibling directories together:
+
+```text
+project/
+├── include/          shared headers
+└── src_tapenade/     local C sources, generator scripts and tests
+```
+
+`make -C src_tapenade` and `make -C src_tapenade check` require neither `src/`
+nor the root `tests/` directory. The optional `run_fwi.sh` convenience launcher
+still uses `run_fwi/run.sh` and its supplied model inputs; this experiment is
+separate from the standalone build and synthetic regression tests.
+
+The default regression uses `tests/fixtures.py` within `src_tapenade` and
+generates its own full-tape AD reference. To repeat comparisons against a separately built
+executable, supply its path explicitly:
+
+```bash
+python3 src_tapenade/tests/run_tests.py --reference /absolute/path/to/sem2d
+```
+
+The test runner does not build or read that executable's source tree. The
+recorded comparisons with `src` below remain historical validation results.
+
+GNU Make 4.3+, MPI C compiler, FFTW3, Python 3, Java and Tapenade 3.16 are required.
+Tests additionally use NumPy. Tapenade is discovered on `PATH`, or configure it:
+
+```bash
+make -C src_tapenade TAPENADE_HOME=/path/to/tapenade
+```
+
+`TAPENADE` can override the generator executable independently. Use `CFLAGS` for
+build options and `TEST_CFLAGS` for regression compiler options.
+
+Supported modes are `0` (forward), `1` (FWI) and `4` (gradient). Use `idxpar=1`,
+`idxpar=2` or `idxpar=1,2`; density inversion is explicitly rejected. Existing
+weighting, mutes, component selection, source mechanisms, bounds and
+preconditioning remain available. Nonflat surfaces retain the requirement
+`freesurf=1 computing_box=0`. With `computing_box=1`, integer element selections
+are held fixed during differentiation, as in `src`; the selection itself can
+be nonsmooth when velocity changes. Source, geometry and attenuation inversion
+are outside this elastic Vp/Vs implementation.
+
+The gradient files `gvp.bin`/`gvs.bin` contain physical nodal derivatives.
+`gradient_final` is the optimizer-coordinate gradient, with the same fixed
+objective scaling as the original FWI workflow in mode 1. Mode 4 is unscaled.
+
+### Tapenade validation
+
+Validation recorded on 2026-11-15. `make -C src_tapenade check` regenerates the
+full-tape reference in a temporary directory and removes the test outputs
+when finished. MPI must be allowed to open local sockets.
+
+Build: `make -C src_tapenade -j4`.
+Regression: `make -C src_tapenade check` (the equivalent Python test command
+was executed during development).
+
+The independent-source layout was also verified in a temporary project containing
+only `src_tapenade/` and `include/`, with no `src/`, root `tests/`, or prebuilt
+reference executable. Fresh AD generation, compilation and the full sanitizer
+regression passed there, including two-shot topographic FWI. Compiler dependency
+files contained no references to the original source tree.
+
+The final run finished with `All full-misfit Tapenade tests passed.` It used
+Tapenade 3.16, GCC/Open MPI, float32 model/wavefields, double-precision objective
+accumulation, AddressSanitizer and UndefinedBehaviorSanitizer. MPI needed access
+to local sockets outside the restricted execution sandbox. MPI-runtime leak
+checking was disabled; address, bounds and undefined-behavior checks remained
+active. No sanitizer error remained in the final run.
+
+#### Results
+
+| Check | Result |
+|---|---|
+| Elastic forward versus `src`, absorbing/free top and expanding/full domain cases | Bitwise-identical traces in the recorded cross-implementation run |
+| Generated binomial reverse versus separately generated full-tape reverse | Bitwise-identical objective and gradient in all comparisons |
+| Repeat evaluations and snapshot budgets 1, 3, 8, 98 | Bitwise-identical objective and gradient |
+| Whole-misfit gradient versus `src` | Maximum tested relative L2 difference 5.63e-7 |
+| Taylor tests for Vp, Vs, joint boundary-inclusive and oscillatory nodal directions | Second-order remainders; worst best centered-difference relative error below 1.90e-4 |
+| Misfit using only the final recorded sample | Directional checks pass; maximum best relative error 5.64e-5 |
+| `nt=1`, `nsnap=0` | Matches generated full-tape reference |
+| Mixed force/moment sources and individual x/z data components | Pass, including weights and a zero-width mute taper |
+| Two distinct MPI shots with nonflat topography | Generated/full-tape equality, Taylor tests and preserved surface input pass |
+| Independent L-BFGS, joint Vp/Vs, three updates, two topographic shots | Final/initial objective 0.05999753, both bounded and unbounded, preconditioning enabled |
+| Invalid density controls, sampled gradients, inconsistent/excessive snapshot budgets | Rejected explicitly |
+
+The executable links the generated `sem_objective_b`, `misfit_step_b` and
+Tapenade `adBinomial` routines. It does not link the handwritten checkpoint
+manager, wavefield adjoint, residual injection or material gradient from `src`.
+
+#### Observed Tapenade schedule
+
+Link-time instrumentation of the actual `adBinomial_next` calls observed these
+counts for a 160-step objective. Counts are runtime actions, not a custom replay
+schedule implemented by the test.
+
+| Snapshot budget | ADVANCE actions | Snapshot saves | Snapshot restores | Reverse turns |
+|---|---:|---:|---:|---:|
+| 1 | 12,720 | 1 | 159 | 160 |
+| 3 | 950 | 40 | 159 | 160 |
+| 8 | 425 | 115 | 159 | 160 |
+| 98 | 220 | 105 | 159 | 160 |
+
+All four budgets produced identical gradients. The count of saves is cumulative;
+it is not the number of snapshots simultaneously stored. `ADVANCE` counts omit
+the primal work performed inside generated reverse calls and the separate
+objective-value pass, so these numbers are not total solver-step timings.
+
+#### Scope and reproducibility
+
+`src_tapenade/tests/run_tests.py` creates small 4×4 order-4-element models (17×17 nodes),
+160 samples at dt=0.001 s, off-node acquisition and nonuniform data weights.
+It compiles the complete application with sanitizers, generates a second reverse
+from the same objective with only the `BINOMIAL-CKP` directive removed, and links
+that full-tape reference separately. `src_tapenade/tests/test_gradient.c` checks the complete
+misfit and observes the actual binomial runtime.
+
+The test found misaligned double accesses in the installed `adStack.c`.
+`prepare_runtime.py` now creates a local copy with two byte-preserving `memcpy`
+replacements; the installed runtime is untouched. C checkpoint-extent/API
+repairs are generated by `repair_generated.py` and counted in
+`generated/repairs.txt`. No derivative formula or scheduler was hand-implemented.
+
+These tests establish discrete differentiation, checkpoint consistency and the
+optimizer workflow. They are not independent physical accuracy tests, large-model
+performance measurements or evidence of converged survey recovery.
+
 ## Troubleshooting and remaining work
 
 | Symptom | Check |
 |---|---|
+| Tapenade generator or runtime not found | Set `TAPENADE_HOME`; check Java and `ADFirstAidKit`; use the `src_tapenade` Makefile |
+| Tapenade rejects `idxpar`, `dr` or snapshot budget | Use Vp/Vs controls, `dr=1`, and consistent `nsnap`/`nc` in the supported range |
 | Missing `mpicc`, `mpi.h` or FFTW3 | Install the MPI/compiler and FFTW3 development packages; make sure `mpicc` matches the MPI launcher |
 | MPI reports insufficient slots | Request the needed scheduler resources or appropriate local MPI launch options; reducing ranks also reduces the selected shots |
 | Missing/short observed-data file | Generate data for every selected rank; verify receiver count, `nt`, enabled components and binary float32 layout |

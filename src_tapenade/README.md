@@ -37,8 +37,8 @@ from `run_fwd`: `BIN=../src_tapenade/sem2d bash run.sh`.
 
 The following tree shows the main calls and their execution order. Bracketed
 entries describe loops or inline operations, rather than additional C functions.
-Shared setup, I/O and optimizer functions are compiled from `../src`; the local
-drivers and AD interfaces are in this directory.
+All C sources, including setup, I/O and optimizer functions, are local to
+`src_tapenade`. Only the headers in `../include` are shared with `src`.
 
 ```text
 main()                                                    main.c
@@ -69,7 +69,7 @@ main()                                                    main.c
 │   │   ├── [optional] precondition()
 │   │   ├── flipsign(), [project direction at bounds]
 │   │   ├── lbfgs_save()
-│   │   ├── line_search(..., fg_fwi, ...)                  ../src/opt.c
+│   │   ├── line_search(..., fg_fwi, ...)                  opt.c
 │   │   │   └── fg_fwi(x_trial, g_trial)                   repeated trial evaluations
 │   │   └── [write accepted model, gradient and iteration history]
 │   └── fg_fwi_close()
@@ -131,7 +131,7 @@ flowchart TD
 ```
 
 `do_fwi.c` follows the independent optimizer framework from `src` and uses the
-shared `src/opt.c`. Its callback accepts a model vector and returns a scalar
+local `opt.c`. Its callback accepts a model vector and returns a scalar
 cost plus gradient. Parameter bounds, trial rejection, preconditioning and
 line-search decisions remain outside AD.
 
@@ -178,8 +178,7 @@ for (it = 0; it < nt; it++) {
 Tapenade emits the `adBinomial_init`, `adBinomial_next`, save/restore, replay and
 reverse actions. The generated code uses `adStack` and `adBinomial` from the
 Tapenade runtime. `src/checkpointing.c`, `src/adjoint_step.c`,
-`src/adjoint_source.c`, `src/build_gradient.c` and the earlier `src_tap` adapter
-are not linked.
+`src/adjoint_source.c` and `src/build_gradient.c` are not linked.
 
 `nsnap` sets the Tapenade snapshot budget. `nc` is accepted as an alias for
 compatibility with existing parameter files; both must agree when supplied.
@@ -199,11 +198,15 @@ expressions stay in the differentiated primal step, preserving numerical order.
 | File | Responsibility |
 |---|---|
 | `main.c`, `do_fwi.c` | Dispatch and independent optimization framework |
+| `opt.c`, `cstd.c` | Local optimizer and allocation/argument utilities |
+| `sim_init_close.c`, `acq_init_close.c`, `mesh_init_proj.c`, `langrange_gll.c` | Local simulation, acquisition, mesh and GLL setup |
+| `timestepping.c`, `apply_abc.c`, `setup_rho_cij.c`, `mass_matrix_init.c` | Local primal expressions and material/geometry setup |
+| `read_write_data.c`, `setup_data_weight.c`, `extract_wavefield.c` | Local data I/O, weights and receiver sampling |
 | `fg_fwi.c` | Thin cost/gradient callback, MPI reduction and optimizer scaling |
 | `sem_objective.c` | Complete scalar objective and binomial-AD time loop |
 | `engine.c`, `shot.h` | Workspaces and fixed survey preparation; calls the whole reverse |
 | `do_modeling.c` | Forward workflow using the same primal SEM step |
-| `prepare_primal.py` | Adapt `src` primal expressions to explicit contiguous AD arrays |
+| `prepare_primal.py` | Adapt local primal expressions to explicit contiguous AD arrays |
 | `generate_ad.sh` | Run one whole-objective Tapenade differentiation |
 | `repair_generated.py` | Reproducible C storage/API fixes for Tapenade 3.16 |
 | `prepare_runtime.py` | Create the local alignment-safe `adStack.c` runtime copy |
@@ -211,9 +214,11 @@ expressions stay in the differentiated primal step, preserving numerical order.
 | `tests/` | Whole-objective Taylor tests, runtime instrumentation and FWI regression |
 
 The material primal assembles density mass using cached geometric Jacobians;
-stiffness, boundary corrections and the time-step expressions come from `src`.
-Geometry, acquisition, I/O and optimizer utilities are shared at build time,
-with separate objects in this directory. No files under `src_tap` are needed.
+stiffness, boundary corrections and the time-step expressions come from the
+local C files. These and the geometry, acquisition, I/O and optimizer utilities
+were copied from `src` and are now maintained independently. Builds and AD
+generation read only `src_tapenade`, the shared `include` headers and installed
+dependencies.
 
 The generation and build dependencies are:
 
@@ -221,14 +226,14 @@ The generation and build dependencies are:
 make
 ├── generate_ad.sh
 │   ├── prepare_primal.py
-│   │   └── src primal expressions → generated/sem_step.c, sem_material.c, sem_primal.h
+│   │   └── local primal expressions → generated/sem_step.c, sem_material.c, sem_primal.h
 │   ├── tapenade -reverse -head 'sem_objective(fcost)/(vp,vs)'
 │   │   └── sem_objective.c + primal kernels → whole-objective reverse and callees
 │   └── repair_generated.py
 │       └── repaired generated C, sem_objective_ad.h and repairs.txt
 ├── prepare_runtime.py
 │   └── installed adStack.c → build/adStack.c
-└── compile and link local drivers, shared utilities, primal/AD code and runtimes
+└── compile and link local drivers, local utilities, primal/AD code and runtimes
     └── sem2d
 ```
 
@@ -254,6 +259,31 @@ objects and Python caches. The next build regenerates them from the retained
 sources and scripts. Simulation results are preserved.
 
 ## Requirements and supported controls
+
+To build and run the regression independently of the rest of the repository,
+keep these sibling directories together:
+
+```text
+project/
+├── include/          shared headers
+└── src_tapenade/     local C sources, generator scripts and tests
+```
+
+`make -C src_tapenade` and `make -C src_tapenade check` require neither `src/`
+nor the root `tests/` directory. The optional `run_fwi.sh` convenience launcher
+still uses `run_fwi/run.sh` and its supplied model inputs; this experiment is
+separate from the standalone build and synthetic regression tests.
+
+The default regression uses `tests/fixtures.py` within `src_tapenade` and
+generates its own full-tape AD reference. To repeat comparisons against a separately built
+executable, supply its path explicitly:
+
+```bash
+python3 src_tapenade/tests/run_tests.py --reference /absolute/path/to/sem2d
+```
+
+The test runner does not build or read that executable's source tree. The
+recorded comparisons with `src` below remain historical validation results.
 
 GNU Make 4.3+, MPI C compiler, FFTW3, Python 3, Java and Tapenade 3.16 are required.
 Tests additionally use NumPy. Tapenade is discovered on `PATH`, or configure it:
@@ -288,6 +318,12 @@ Build: `make -C src_tapenade -j4`.
 Regression: `make -C src_tapenade check` (the equivalent Python test command
 was executed during development).
 
+The independent-source layout was also verified in a temporary project containing
+only `src_tapenade/` and `include/`, with no `src/`, root `tests/`, or prebuilt
+reference executable. Fresh AD generation, compilation and the full sanitizer
+regression passed there, including two-shot topographic FWI. Compiler dependency
+files contained no references to the original source tree.
+
 The final run finished with `All full-misfit Tapenade tests passed.` It used
 Tapenade 3.16, GCC/Open MPI, float32 model/wavefields, double-precision objective
 accumulation, AddressSanitizer and UndefinedBehaviorSanitizer. MPI needed access
@@ -299,7 +335,7 @@ active. No sanitizer error remained in the final run.
 
 | Check | Result |
 |---|---|
-| Elastic forward versus `src`, absorbing/free top and expanding/full domain cases | Bitwise-identical traces |
+| Elastic forward versus `src`, absorbing/free top and expanding/full domain cases | Bitwise-identical traces in the recorded cross-implementation run |
 | Generated binomial reverse versus separately generated full-tape reverse | Bitwise-identical objective and gradient in all comparisons |
 | Repeat evaluations and snapshot budgets 1, 3, 8, 98 | Bitwise-identical objective and gradient |
 | Whole-misfit gradient versus `src` | Maximum tested relative L2 difference 5.63e-7 |

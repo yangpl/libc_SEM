@@ -3,7 +3,8 @@
 Tapenade schedule instrumentation, forward parity and independent optimizer FWI.
 """
 import concurrent.futures
-import importlib.util
+import argparse
+from fixtures import write_case
 import os
 from pathlib import Path
 import re
@@ -15,19 +16,22 @@ import numpy as np
 
 HERE=Path(__file__).resolve().parents[1]
 ROOT=HERE.parent
-spec=importlib.util.spec_from_file_location('fixtures',ROOT/'tests/run_tests.py')
-fixtures=importlib.util.module_from_spec(spec); spec.loader.exec_module(fixtures)
-SHARED='cstd opt acq_init_close sim_init_close mesh_init_proj langrange_gll mass_matrix_init setup_rho_cij examine_dt_dx computing_box timestepping apply_abc extract_wavefield read_write_data setup_data_weight log_exp_scaling'.split()
+CORE='cstd opt acq_init_close sim_init_close mesh_init_proj langrange_gll mass_matrix_init setup_rho_cij examine_dt_dx computing_box timestepping apply_abc extract_wavefield read_write_data setup_data_weight log_exp_scaling'.split()
 LOCAL='do_fwi do_modeling fg_fwi engine sem_objective'.split()
 
 
 def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--reference',type=Path,
+                        help='Optional prebuilt elastic executable for cross-implementation comparisons')
+    reference=parser.parse_args().reference
+    if reference is not None:
+        reference=reference.resolve(strict=True)
     tap_home=os.environ.get('TAPENADE_HOME')
     if not tap_home: tap_home=str(Path(shutil.which('tapenade')).resolve().parents[1])
     adkit=Path(tap_home)/'ADFirstAidKit'
     tap=os.environ.get('TAPENADE',str(Path(tap_home)/'bin/tapenade'))
     subprocess.run(['make','-C',str(HERE),'-j4'],check=True,stdout=subprocess.DEVNULL)
-    subprocess.run(['make','-C',str(ROOT/'src'),'-j4'],check=True,stdout=subprocess.DEVNULL)
     flags=shlex.split(os.environ.get('TEST_CFLAGS','-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie'))
     with tempfile.TemporaryDirectory(prefix='sem_full_ad_') as temp:
         tmp=Path(temp); build=tmp/'build'; build.mkdir()
@@ -39,7 +43,7 @@ def main():
         cpp=['-I'+str(ROOT/'include'),'-I'+str(HERE),'-I'+str(adkit)]
         runtime=build/'adStack.c'
         subprocess.run(['python3',str(HERE/'prepare_runtime.py'),str(adkit/'adStack.c'),str(runtime)],check=True)
-        sources=[*[ROOT/'src'/f'{name}.c' for name in SHARED],
+        sources=[*[HERE/f'{name}.c' for name in CORE],
                  *[HERE/f'{name}.c' for name in LOCAL],
                  HERE/'generated/sem_step.c',HERE/'generated/sem_material.c',
                  runtime,adkit/'adBinomial.c', HERE/'main.c',HERE/'tests/test_gradient.c',
@@ -76,20 +80,23 @@ def main():
         def read_grad(): return np.fromfile(tmp/'gradient_final',np.float32).copy()
         fwi=['idxpar=1,2','dxwdat=100','xwdat=0.5,1','nc=3']
         def compare(flags,ranks=1):
-            ref=run(ROOT/'bin/sem2d',['mode=4',*fwi,*flags],ranks); gref=read_grad()
+            if reference is not None:
+                ref=run(reference,['mode=4',*fwi,*flags],ranks); gref=read_grad()
             out=run(sem,['mode=4',*fwi,*flags],ranks); gad=read_grad()
             tape=run(full_sem,['mode=4',*fwi,*flags],ranks); gtape=read_grad()
-            error=np.linalg.norm(gad.astype(float)-gref)/np.linalg.norm(gref)
             fullerror=np.linalg.norm(gad.astype(float)-gtape)/np.linalg.norm(gtape)
-            assert error<3e-5,error
             assert np.array_equal(gad,gtape),fullerror
-            assert abs(cost(out.stdout)/cost(ref.stdout)-1)<3e-6
+            if reference is not None:
+                error=np.linalg.norm(gad.astype(float)-gref)/np.linalg.norm(gref)
+                assert error<3e-5,error
+                assert abs(cost(out.stdout)/cost(ref.stdout)-1)<3e-6
+                print(f'PASS external reference gradient L2={error:.6g}',flush=True)
             assert cost(out.stdout)==cost(tape.stdout)
-            print(f'PASS reference gradient L2={error:.6g}; generated full-tape objective/gradient bitwise equal',flush=True)
+            print('PASS generated full-tape objective/gradient bitwise equal',flush=True)
         for free,box in ((0,0),(1,0),(1,1)):
-            args=fixtures.write_case(tmp)
+            args=write_case(tmp)
             flags_case=[f'freesurf={free}',f'computing_box={box}']
-            run(ROOT/'bin/sem2d',['mode=0',*flags_case])
+            run(reference if reference is not None else full_sem,['mode=0',*flags_case])
             traces=[(tmp/f'dat_v{c}0000').read_bytes() for c in ('z','x')]
             run(sem,['mode=0',*flags_case])
             assert traces==[(tmp/f'dat_v{c}0000').read_bytes() for c in ('z','x')]
@@ -99,7 +106,7 @@ def main():
             compare(flags_case)
             run(gradient,[*fwi,*flags_case])
         # Last-sample inclusion and the nt=1/nsnap=0 boundary of the runtime.
-        args=fixtures.write_case(tmp)
+        args=write_case(tmp)
         args=[a if not a.startswith('nt=') else 'nt=1' for a in args]
         run(sem,['mode=0'])
         np.full(525,1700,np.float32).tofile(tmp/'vp.bin')
@@ -108,14 +115,14 @@ def main():
         f=run(full_sem,single); assert np.array_equal(g,read_grad()) and cost(c.stdout)==cost(f.stdout)
         print('PASS nt=1, nsnap=0 matches generated full-tape reference',flush=True)
         for component in ('vx','vz'):
-            args=fixtures.write_case(tmp)
+            args=write_case(tmp)
             flags_case=['isrc_vx=1','isrc_vz=1','mxx=.3','mzz=.2','mzx=.1',
                         'idat_vx='+str(int(component=='vx')),'idat_vz='+str(int(component=='vz'))]
             run(sem,['mode=0',*flags_case])
             np.full(525,1700,np.float32).tofile(tmp/'vp.bin')
             compare([*flags_case,'muteopt=1','ntaper=0','xmute1=100,200','tmute1=0,0'])
             print(f'PASS mixed source and single {component} component',flush=True)
-        args=fixtures.write_case(tmp)
+        args=write_case(tmp)
         (tmp/'topo.txt').write_text('8 0\n15 60\n5 120\n12 180\n6 240\n')
         topo=(tmp/'topo.txt').read_bytes()
         acquisition=tmp/'acqui.txt'

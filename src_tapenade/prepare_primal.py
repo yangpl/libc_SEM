@@ -2,19 +2,19 @@
 """Expose production kernels to Tapenade with sized, contiguous active arrays.
 
 This is a mechanical interface transformation, not a derivative generator.
-Numerical expressions are read from src on every rebuild. Fail closed if a
+Numerical expressions are read from local C sources on every rebuild. Fail closed if a
 source layout changes instead of silently differentiating a stale copy.
 """
 from pathlib import Path
 import re
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parent
 OUT = Path(__file__).resolve().parent / 'generated'
 OUT.mkdir(exist_ok=True)
 
 
 def body(file, name):
-    src = (ROOT / 'src' / file).read_text()
+    src = (ROOT / file).read_text()
     src = re.sub(r'/\*.*?\*/|//[^\n]*', '', src, flags=re.S)
     start = re.search(r'void\s+' + name + r'\([^)]*\)\s*\{', src).end()
     level = 1
