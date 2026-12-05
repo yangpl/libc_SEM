@@ -261,6 +261,45 @@ See the [run_fwi guide](run_fwi/README.md) for custom inputs and output formats.
 The template uses `topography=1 freesurf=1 computing_box=0 dr=1`, with no
 regularization.
 
+### Elastic FWI demonstration
+
+The completed default `run_fwi` experiment jointly recovers Vp and Vs from
+synthetic horizontal and vertical displacement data, with density and topography
+fixed. Four shots and 45 receivers per shot follow a sinusoidal free surface
+at depths of 10–40 m. An 8 Hz Ricker source excites the 700 × 700 m domain,
+discretized with 25 × 25 order-4 spectral elements; each trace contains 2500
+samples at 0.0004 s spacing.
+
+After 50 accepted L-BFGS updates, the objective decreased from `0.41388428` to
+`0.0018410259`: a **99.56% reduction**, with a final/initial ratio of
+`0.00444817`. The run reached its configured iteration limit.
+
+![Elastic FWI: true, initial and inverted Vp (top) and Vs (bottom) beneath the nonflat free surface](run_fwi/figures/models.png)
+
+True, initial and inverted velocities on the terrain-following GLL mesh.
+Each row shares a velocity color scale in m/s; depth increases downward.
+The models are displayed without smoothing.
+
+![Elastic FWI convergence over 50 updates: normalized objective and gradient L2 norm](run_fwi/figures/convergence.png)
+
+Normalized objective (left) and gradient L2 norm (right) at accepted updates,
+including the initial model at update 0. These synthetic results demonstrate
+the inversion workflow; independent physical validation of nonflat free-surface
+scattering remains outstanding.
+
+To reproduce the demonstration and generate its plots from the repository root
+(plotting additionally requires Matplotlib):
+
+```bash
+RUN_DIR=./results_demo bash run_fwi/run.sh
+python3 run_fwi/plot_models.py run_fwi/results_demo
+python3 run_fwi/plot_convergence.py run_fwi/results_demo
+```
+
+Choose a fresh `RUN_DIR` for each run. The plotting scripts save PNG and PDF
+figures in that directory. The images above are retained copies in
+`run_fwi/figures/` from the completed 50-update run in `run_fwi/results/`.
+
 ## Quick start: regenerate data and invert one shot
 
 This example uses the supplied models, acquisition and source wavelet as inputs,
