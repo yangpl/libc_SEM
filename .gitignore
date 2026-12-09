@@ -36,3 +36,6 @@ __pycache__/
 /demo_sem2d_viscoelastic/ux.bin
 /demo_sem2d_viscoelastic/uz.bin
 /demo_sem2d_viscoelastic/uzux.txt
+
+# Tapenade production executable
+/bin/sem2d_tap

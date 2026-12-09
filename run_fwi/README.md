@@ -3,7 +3,7 @@
 Edit and run [run.sh](run.sh). It directly builds the C solver, generates the
 surface/acquisition/wavelet, runs forward modeling with MPI, and runs joint
 Vp/Vs inversion with MPI. The short embedded Python block only creates inputs.
-There is no separate launcher, JSON configuration or workflow helper.
+The standard workflow needs no JSON configuration or Python launcher.
 
 From the repository root:
 
@@ -15,7 +15,17 @@ Or from this folder: `./run.sh`. Requirements: MPI, FFTW, a C compiler, Make,
 Python and NumPy. Seismic Unix and Matplotlib are not needed.
 
 The default is **four shots, 50 joint Vp/Vs updates, nonflat free surface,
-fixed density, no regularization**. For a short run, edit `niter=3` and `run_dir=./results_short` in `run.sh`, then run it normally.
+fixed density, no regularization**. For a short run:
+
+```bash
+NITER=3 RUN_DIR=./results_short ./run_fwi/run.sh
+```
+
+`NPROC` overrides the shot/rank count. To use the Tapenade-generated adjoint
+with this same template, run `NITER=3 bash src_tapenade/run_fwi.sh` from the repository
+root. Its default output directory is `src_tapenade/results/`; see the
+[Tapenade guide](../src_tapenade/README.md). `SEM_SOURCE` and `SEM_BINARY`
+can also select an alternative source directory and executable directly.
 
 Relative `run_dir` paths are resolved inside `run_fwi`. The script refuses an
 existing output directory to preserve previous results. Choose another name

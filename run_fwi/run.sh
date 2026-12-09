@@ -5,9 +5,9 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 run_fwi_dir=$PWD
 
 # Edit the experiment here; choose a fresh run_dir for each run.
-nshot=4
-niter=50
-run_dir=./results
+nshot=${NPROC:-4}
+niter=${NITER:-50}
+run_dir=${RUN_DIR:-./results}
 nt=2500
 dt=0.0004
 fpeak=8
@@ -19,7 +19,9 @@ ne1=25
 ne2=25
 N=4
 
-make -C ../src -j2
+sem_source=${SEM_SOURCE:-$run_fwi_dir/../src}
+sem_binary=${SEM_BINARY:-$run_fwi_dir/../bin/sem2d}
+make -C "$sem_source" -j2
 # Refuse an existing directory so a rerun cannot destroy earlier results.
 mkdir -- "$run_dir"
 cd -- "$run_dir"
@@ -106,7 +108,7 @@ PAR
 mapfile -t forward_args < forward.par
 export OMP_NUM_THREADS=1
 printf 'Forward modeling: %s shots; log: %s/forward.log\n' "$nshot" "$run_dir"
-mpirun --oversubscribe -np "$nshot" "$run_fwi_dir/../bin/sem2d" \
+mpirun --oversubscribe -np "$nshot" "$sem_binary" \
     "${forward_args[@]}" > forward.log 2>&1
 
 # Joint logarithmic Vp/Vs inversion from BOTH initial models; fixed density.
@@ -131,7 +133,7 @@ muteopt=0
 PAR
 mapfile -t inversion_args < inputpar.txt
 printf 'Joint Vp/Vs FWI: %s updates; log: %s/fwi.log\n' "$niter" "$run_dir"
-mpirun --oversubscribe -np "$nshot" "$run_fwi_dir/../bin/sem2d" \
+mpirun --oversubscribe -np "$nshot" "$sem_binary" \
     "${inversion_args[@]}" > fwi.log 2>&1
 cat iterate.txt
 printf 'Results: %s\n' "$run_dir"
