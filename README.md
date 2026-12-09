@@ -22,6 +22,42 @@ without the `src/` directory present.
 The complete [Tapenade guide and validation](#tapenade-full-misfit-ad-guide)
 are included below, alongside the original solver documentation.
 
+## Contents
+
+- [Choose an implementation](#choose-an-implementation)
+- [Key capabilities](#key-capabilities)
+- [Current status](#current-status)
+- [Directory layout](#directory-layout)
+- [Requirements and build](#requirements-and-build)
+- [Run the regression suite](#run-the-regression-suite)
+- [Run forward accuracy and multishot benchmarks](#run-forward-accuracy-and-multishot-benchmarks)
+- [Joint Vp/Vs inversion with topography](#joint-vpvs-inversion-with-topography)
+  - [Elastic FWI demonstration](#elastic-fwi-demonstration)
+- [Quick start: regenerate data and invert one shot](#quick-start-regenerate-data-and-invert-one-shot)
+  - [Evaluate one gradient](#evaluate-one-gradient)
+  - [Use the legacy scripts](#use-the-legacy-scripts)
+- [Run multiple shots](#run-multiple-shots)
+- [Parameters and input formats](#parameters-and-input-formats)
+  - [Modes](#modes)
+  - [Simulation parameters](#simulation-parameters)
+  - [Inversion parameters](#inversion-parameters)
+- [Read the outputs](#read-the-outputs)
+- [Architecture of the main solver (`src`)](#architecture-of-the-main-solver-src)
+- [Tapenade full-misfit AD guide](#tapenade-full-misfit-ad-guide)
+  - [Tapenade build and run](#tapenade-build-and-run)
+  - [Tapenade runtime call tree](#tapenade-runtime-call-tree)
+  - [Tapenade independent optimizer and AD boundary](#tapenade-independent-optimizer-and-ad-boundary)
+  - [Tapenade binomial checkpointing](#tapenade-binomial-checkpointing)
+  - [Tapenade files and reproducible generation](#tapenade-files-and-reproducible-generation)
+  - [Tapenade requirements and supported controls](#tapenade-requirements-and-supported-controls)
+  - [Tapenade validation](#tapenade-validation)
+    - [Results](#results)
+    - [Observed Tapenade schedule](#observed-tapenade-schedule)
+    - [Scope and reproducibility](#scope-and-reproducibility)
+- [Troubleshooting and remaining work](#troubleshooting-and-remaining-work)
+- [Glossary](#glossary)
+- [References and author](#references-and-author)
+
 ## Choose an implementation
 
 | Feature | `src` | `src_tapenade` |
@@ -43,13 +79,38 @@ mutes, physical bounds, and depth preconditioning. Their input/output formats
 agree for supported controls. The checkpoint-budget conventions differ; do not
 use `nc=nt` as a full-storage setting for the Tapenade executable.
 
-Navigate to [build instructions](#requirements-and-build),
-[regression tests](#run-the-regression-suite),
-[topographic FWI](#joint-vpvs-inversion-with-topography),
-[the one-shot quick start](#quick-start-regenerate-data-and-invert-one-shot),
-[input formats](#parameters-and-input-formats), [outputs](#read-the-outputs), or
-the [complete Tapenade guide](#tapenade-full-misfit-ad-guide), including its
-[call trees](#tapenade-runtime-call-tree) and [validation](#tapenade-validation).
+## Key capabilities
+
+- **Forward modeling (`mode=0`):** 2D isotropic elastic P–SV propagation on a
+  structured quadrilateral mesh, with flat or input non-flat free surface,
+  free or absorbing top boundary, point forces or moment tensors, and
+  displacement recordings at arbitrary receiver positions.
+- **Full-waveform inversion (`mode=1`):** joint density/Vp/Vs inversion in
+  `src` and joint Vp/Vs inversion in `src_tapenade`; logarithmic optimization
+  parameters, L-BFGS, Wolfe or projected-Armijo line search, optional physical
+  bounds and depth preconditioning.
+- **Objective/gradient evaluation (`mode=4`):** a single cost/gradient
+  evaluation with diagnostic gradient files, without an optimization loop.
+- **Two interchangeable gradient engines:** a handwritten discrete adjoint and
+  material chain rule in `src`, and a Tapenade-differentiated whole-misfit
+  reverse in `src_tapenade` with generated binomial checkpointing.
+- **Checkpointed reverse time:** binomial checkpoint scheduling in both
+  implementations, trading memory for recomputation without changing the
+  exact `dr=1` gradient.
+- **Shot-parallel MPI:** each rank owns one source/receiver shot; objective
+  and gradients are summed across ranks with `MPI_Allreduce`.
+- **Reproducible validation:** an algebraic/sanitizer regression suite,
+  analytic homogeneous forward references, a four-shot joint Vp/Vs benchmark,
+  and a topographic FWI example.
+- **Standalone demos:** a checkpoint-scheduling demo and a viscoelastic
+  forward demo, documented but not part of the main regression suite.
+
+**Not implemented as working workflows:** RTM (`mode=2`) and source inversion
+(`mode=3`) are placeholders in `src` and are rejected by `src_tapenade`. The
+main solver is 2D, single precision and elastic; it is not an acoustic/water
+or 3D code. See [Current status](#current-status) and
+[Troubleshooting and remaining work](#troubleshooting-and-remaining-work)
+for the precise evidence and limitations.
 
 ## Current status
 
@@ -128,6 +189,18 @@ The main executable requires a C compiler, GNU Make, an MPI implementation with
 `mpicc`, and FFTW3 development headers/libraries. The default build uses GCC-style
 flags and links FFTW3, MPI, the math library and OpenMP support. MPI parallelism
 is over shots; linking OpenMP does not provide domain decomposition.
+
+| Dependency | Needed for | Notes |
+|---|---|---|
+| C compiler | All builds | C99; GCC/Clang-style flags are used by the supplied Makefiles |
+| GNU Make | `src` and `src_tapenade` builds | GNU Make 4.3+ is additionally required for `src_tapenade` |
+| MPI with `mpicc` | Main solver and regression MPI checks | MPI parallelism is over shots, not domain decomposition |
+| FFTW3 | Main solver link | Used directly by the legacy mode-3 source-inversion code; still linked by the standard build |
+| OpenMP runtime | Default Makefile link | The library is linked; no OpenMP work-sharing is required for correctness |
+| CMake 3.16+ | Optional root CMake build | Finds OpenMP and FFTW3 and builds the same `src` sources |
+| Python 3 + NumPy | Regression suite, examples and plotting | SciPy and Matplotlib are additionally needed by some benchmarks/plots |
+| Java + Tapenade 3.16 | `src_tapenade` only | Set `TAPENADE_HOME` when the generator is not on `PATH` |
+| Seismic Unix (SU) | Optional legacy `run.sh` scripts | Not needed for the quick start or the main regression suite |
 
 Python 3 and NumPy are needed for the regression suite and the output-reading
 examples below. The current regression launcher uses OpenMPI's `--oversubscribe`
@@ -634,6 +707,96 @@ nt, nrec = 2000, 135  # first shot of the supplied quick-start acquisition
 uz = np.fromfile("dat_vz0000", dtype=np.float32).reshape(nrec, nt)
 ```
 
+## Architecture of the main solver (`src`)
+
+This section documents the handwritten-adjoint implementation in `src`. The
+Tapenade implementation has its own guide below. The two programs share the
+`include/` structures and the public parameter vocabulary, but `src` maintains
+its own C sources, checkpoint manager, adjoint kernels and tests.
+
+### Runtime flow
+
+```text
+main()                                                     main.c
+├── MPI_Init(), initargs()
+├── sim_init(), acq_init(), mesh_init()
+├── mesh_proj(fd→sem) for rho, vp, vs
+├── mode dispatch
+│   ├── mode 0: do_modeling()                              do_modeling.c
+│   │   ├── timestepping_init(), setup_rho_cij()
+│   │   ├── examine_dt_dx(), computing_box_init()
+│   │   ├── mass_matrix_init(), mass_matrix_abc(), mass_matrix_inverse()
+│   │   ├── [forward time loop]
+│   │   │   ├── timestepping_prediction()
+│   │   │   ├── timestepping_resolution()
+│   │   │   ├── add_source()
+│   │   │   ├── apply_abc()
+│   │   │   └── timestepping_correction()
+│   │   ├── extract_wavefield()
+│   │   ├── [at itcheck] mesh_proj(sem→fd), write uz.bin/ux.bin
+│   │   └── write_data()                                  dat_vz%04d/dat_vx%04d
+│   └── modes 1 and 4: do_fwi()                            do_fwi.c
+│       ├── fg_fwi_init()                                 read data, build weights
+│       ├── [log selected physical models → optimizer vector x]
+│       ├── [optional boundx() in log coordinates]
+│       ├── fg_fwi(x, g)                                  one cost/gradient evaluation
+│       │   ├── [exp(x) → rho/vp/vs; validate physics and CFL]
+│       │   ├── forward time loop with binomial checkpoints
+│       │   ├── fwi_adjoint_source()                       objective and residuals
+│       │   ├── [reverse time loop]
+│       │   │   ├── add_adjoint_source()
+│       │   │   ├── checkpoint_reconstruct()               replay to the target step
+│       │   │   └── adjoint_step()                         integrate parameter kernels
+│       │   ├── convert_gradient()                         (rho,cij) → (rho,vp,vs)
+│       │   ├── MPI_Allreduce()                            sum shot cost and gradients
+│       │   ├── [write grho.bin, gvp.bin, gvs.bin]
+│       │   └── [multiply by physical parameter; apply fixed mode-1 scaling]
+│       ├── mode 1: L-BFGS loop, line search, bounds, preconditioning
+│       │   └── [write param_final, gradient_final, iterate.txt]
+│       └── mode 4: return after the initial evaluation and diagnostics
+└── sim_close(), acq_close(), MPI_Finalize()
+```
+
+The forward step is the explicit drift–kick–drift form of the Newmark scheme:
+a half displacement update, the elastic stiffness/absorbing-boundary kick, then
+the second half displacement update. The discrete adjoint reverses exactly
+these operations. Every `dr`-th step integrates the mass and stiffness
+derivatives from `build_gradient.c` and the absorbing-edge terms from
+`adjoint_step.c`; `checkpointing.c` supplies the stored states. With `dr=1`,
+the result is the exact gradient of the implemented discrete objective. With
+`dr>1`, only the integration stride changes, so the gradient is approximate.
+
+The objective is `0.5 * sum((wdat * (dcal - dobs))^2)` over enabled components,
+receivers and time samples, with no time-quadrature factor. `mode=1`
+additionally multiplies both the objective and its gradient by one fixed
+factor computed from the initial model; `mode=4` leaves them unscaled. The
+optimizer always works in natural-log coordinates, so the callback finally
+converts `dJ/dvp` to `vp * dJ/dvp`, and likewise for `vs` and `rho`.
+
+### Source responsibilities
+
+| File(s) | Responsibility |
+|---|---|
+| `main.c` | MPI initialization, argument parsing, initialization, mode dispatch and cleanup |
+| `sim_init_close.c`, `acq_init_close.c` | Parameter defaults, model/wavelet/topography input, shot selection and source/receiver element locations |
+| `mesh_init_proj.c`, `langrange_gll.c` | Structured quadrilateral mesh, GLL points/weights/derivatives, regular-grid ↔ SEM interpolation |
+| `mass_matrix_init.c` | Diagonal mass assembly, absorbing-boundary mass correction and inverse mass |
+| `timestepping.c`, `apply_abc.c` | Elastic drift–kick–drift step, point-force and moment-tensor injection, impedance absorbing boundary |
+| `setup_rho_cij.c`, `examine_dt_dx.c`, `computing_box.c` | Elastic constants, CFL/resolution diagnostics, optional expanding computation region |
+| `do_modeling.c`, `read_write_data.c`, `extract_wavefield.c` | Forward workflow, receiver sampling, binary data I/O and snapshots |
+| `do_fwi.c`, `opt.c`, `log_exp_scaling.c` | L-BFGS, line search, bounds, preconditioning and log-coordinate conversion |
+| `fg_fwi.c` | Cost/gradient callback: model validation, forward/reverse workflow, MPI reduction and scaling |
+| `adjoint_source.c`, `adjoint_step.c`, `build_gradient.c` | Residual injection, discrete reverse time step and material/boundary derivatives |
+| `checkpointing.c` | Binomial checkpoint placement, storage and replay |
+| `invert_source.c`, `do_rtm.c`, `do_lsrtm.c` | Legacy/unfinished modes; not validated as production workflows |
+| `cstd.c` | Allocation, parameter parsing, error handling and numerical helpers |
+| `include/sem2d.h` | `sim_t`, `acq_t` and `fwi_t` state shared across the solver |
+| `tests/`, `benchmarks/` | Regression checks and independent forward/multishot experiments |
+
+The CMake build compiles the same `src/*.c` files into `bin/sem2d`; it does not
+build `src_tapenade` or the standalone demos. `make -C src clean` removes only
+`src` objects and the main executable, not models or results.
+
 ## Tapenade full-misfit AD guide
 
 This section includes the complete implementation guide, call trees and merged
@@ -1048,6 +1211,28 @@ FWI has discrete consistency and workflow checks, but no independent physical
 accuracy validation yet. Viscoelastic FWI, general shot scheduling, operational
 RTM/source estimation and publication-level performance claims are not established.
 
+## Glossary
+
+| Term | Meaning in this code |
+|---|---|
+| SEM | Spectral element method |
+| GLL | Gauss–Lobatto–Legendre points, weights and Lagrange derivatives |
+| FWI | Full-waveform inversion |
+| RTM | Reverse time migration; a placeholder mode in this code |
+| AD | Algorithmic (automatic) differentiation |
+| CFL | Courant–Friedrichs–Lewy stability condition |
+| ABC | Absorbing boundary condition; here a local impedance boundary, not a PML |
+| SU | Seismic Unix; used only by optional legacy scripts |
+| shot | One source and its receiver group; one MPI rank owns one shot |
+| offset | Source–receiver distance used for data weights and mutes |
+| `dr` | Gradient integration stride; `dr=1` is the exact discrete gradient |
+| `nc` / `nsnap` | Checkpoint budget; the two implementations use different conventions |
+| log parameters | Optimizer coordinates `ln(rho)`, `ln(vp)`, `ln(vs)` |
+| free surface | Traction-free top boundary (`freesurf=1`) |
+| topography | Input non-flat free surface (`topography=1`) |
+| full tape | Reverse AD with no checkpointing, used only as a test reference |
+| full storage | `src` checkpointing with enough slots to retain all `dr`-spaced states |
+
 ## References and author
 
 1. Komatitsch, D., and Vilotte, J.-P. The spectral element method: An efficient
@@ -1060,6 +1245,27 @@ RTM/source estimation and publication-level performance claims are not establish
    in attenuating media: a checkpointing-assisted reverse-forward simulation
    method. *Geophysics*, 2016.
 
+### Citing this software
+
+If you use `libc_SEM` in academic work, cite the software together with the
+method references relevant to your study, for example:
+
+> Yang, P. (2018–2026). *libc_SEM: 2D elastic spectral-element modeling and
+> full-waveform inversion* [Computer software].
+> https://yangpl.wordpress.com
+
+For the forward solver, cite Komatitsch and Vilotte (1998) and/or Komatitsch
+and Tromp (1999). For checkpointing-assisted adjoints, cite Yang et al. (2016).
+For the Tapenade implementation, also describe the exact Tapenade version used
+(3.16) and the generated binomial-checkpointing workflow.
+
+### License and reuse
+
+No `LICENSE` file is currently included in this repository. The source headers
+carry the copyright notices reproduced below. Contact the author before
+redistributing the code or incorporating it into another product; do not assume
+an OSI-approved license.
+
 The [SEM tutorial notes](doc/sem_notes.pdf) provide background derivations;
 [numerical_validation.md](doc/numerical_validation.md) describes the repaired
 discrete implementation.
@@ -1067,6 +1273,8 @@ discrete implementation.
 Copyright (c) Pengliang Yang, 2018, Université Grenoble Alpes, France;
 updated 2023, Harbin Institute of Technology, China.
 updated 2026, Laoshan Laboratory, China
+
+### Contact
 
 Homepage: https://yangpl.wordpress.com
 
