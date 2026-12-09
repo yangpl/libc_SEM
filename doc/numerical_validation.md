@@ -39,6 +39,8 @@ its mesh is not a dispersion-converged physical reference.
   preserve the objective gradient when preconditioning, restore parameters and
   gradient after failed line searches, and reject nonphysical/CFL-violating trials.
   Unbounded steps use Wolfe conditions; bounded steps use projected Armijo.
+  These repairs applied to the former independent optimizer; both executables
+  were later switched to L-BFGS-B (see the optimizer section below).
 - Fix acquisition handling at domain edges and shifted origins, reject malformed
   rows/missing rank-assigned shots, validate data-file lengths, and handle the
   front-mute edge cases of near offsets and zero taper length.
@@ -113,8 +115,8 @@ velocity and applies the logarithmic parameter transformation.
   derivative assumes that set is fixed; changing its selection can introduce
   nonsmoothness. Quantify truncation error before using it in a benchmark.
 - `preco=0` is the default. Enabling it applies positive depth scaling to the
-  search direction/initial inverse-Hessian action, while retaining the raw
-  objective gradient for line search and curvature differences.
+  initial inverse-Hessian action. In both executables (L-BFGS-B) this is a
+  fixed diagonal change of variables of the solver.
 - `nc=nt` with `dr=1` stores every pre-step state and provides a full-storage
   reference. The default checkpoint count remains logarithmic, clamped to the
   available number of samples; this is a heuristic memory choice, not a proof
@@ -133,8 +135,8 @@ Validation run: 2026-11-14, single-precision wavefields and model parameters.
 | Repeated objective/gradient and checkpoint versus full storage, dr=1 | Bitwise equal in the test cases |
 | Density, Vp, Vs, joint boundary-inclusive and oscillatory nodal perturbations | Second-order Taylor remainders; best centered-derivative error below 0.12% across tested cases |
 | Two identical shots on two MPI ranks | Objective and gradient equal twice the single-shot values |
-| Optimizer quadratic checks | Wolfe acceptance, bound projection, failed-search rollback, curvature rejection and tiny-vector norms pass |
-| Three-iteration Vp inversion, bounded/unbounded with preconditioning | Final/initial objective approximately 0.05173 in both runs |
+| Optimizer quadratic checks | L-BFGS-B: strong-Wolfe step, projected step to an active bound, fixed variables and starting-point projection, rejected nonfinite trials, failed-search rollback, evaluation/iteration budgets and invalid arguments pass |
+| Three-iteration Vp inversion, bounded/unbounded with preconditioning | Final/initial objective approximately 0.05732 in both runs (0.05173 with the former optimizer) |
 
 An additional run used the supplied 141×141 heterogeneous input model, 25×25
 order-4 elements, 2000 time samples, the first shot, `dr=1`, and full-domain
@@ -245,6 +247,39 @@ outputs, checksums and launch records were archived with the former
 `/home/yangp/Documents/libc_SEM_archives/run_fwi_before_simplification_20261115_062857.tar.gz`.
 The current template is a direct `run_fwi/run.sh` workflow; generated files
 now stay in `run_fwi/results/`.
+
+## L-BFGS-B optimizer (2026-12-09, `src_tapenade` 2026-12-10)
+
+Neither executable contains the former independent L-BFGS/line-search
+implementation. `src` calls the standalone L-BFGS-B solver (`src/lbfgsb.c`, copied unchanged from
+`demo_lbfgsb`) through the driver in `src/do_fwi.c`: generalized Cauchy point,
+subspace conjugate-gradient minimization and a strong-Wolfe line search with
+fixed `c1=1e-4`, `c2=0.9`. The solver works in double precision on the
+logarithmic parameters; each evaluation converts to the float vector of
+`fg_fwi` and scales the gradient back. A nonphysical or CFL-violating trial
+returns a nonfinite misfit and is rejected by the line search; a nonfinite
+initial model aborts the run. Bounds are enforced by the algorithm (the initial
+model is projected into the box), and `preco=1` is a fixed depth-weighted
+diagonal change of variables with unit-RMS weights. The legacy `tol`, `c1`,
+`c2` parameters are parsed but ignored (with a warning); `ftol` and `gtol` map
+to the library stopping tests and default to disabled, and `nls` defaults to
+20. `src_tapenade` was switched the same way on 2026-12-10, with an identical
+local copy of the solver and the same driver restricted to Vp/Vs, so
+`include/opt.h` was removed as well. Its standalone regression
+(`make -C src_tapenade check`) passes with sanitizers: forward parity,
+full-tape equality, checkpoint and Taylor results are unchanged, the two-shot
+topographic three-update ratio is 0.06864843 both bounded and unbounded
+(0.05999753 with the former optimizer), and the optimizer unit test runs there
+too.
+
+The gradient engine is unchanged; `fg_fwi.c` only factored the depth-weight
+computation out of `precondition()` with the same expression order. The
+optimizer unit test (ASan/UBSan) and the sanitizer regression suite pass, and
+`iterate.txt`, `param_final` and `gradient_final` keep their formats.
+Two-rank mode-1 runs log once per accepted update on rank 0. Short runs reach
+an active upper bound exactly, and `ftol`/`gtol` terminate with the convergence
+message. The convergence figures retained in `benchmarks/` and `run_fwi/` were
+produced with the former optimizer and have not been regenerated.
 
 ## Next stages toward publication
 

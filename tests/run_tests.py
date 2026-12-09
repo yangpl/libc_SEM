@@ -44,7 +44,7 @@ def main():
                         "-lm", "-o", str(replay)], check=True)
         optimizer = Path(tmp) / "test_optimizer"
         subprocess.run(["gcc", *flags, "-I" + str(ROOT / "include"),
-                        str(ROOT / "tests/test_optimizer.c"), str(ROOT / "src/opt.c"),
+                        str(ROOT / "tests/test_optimizer.c"), str(ROOT / "src/lbfgsb.c"),
                         str(ROOT / "src/cstd.c"), "-lm", "-o", str(optimizer)], check=True)
         subprocess.run([str(optimizer)], check=True)
         args = write_case(tmp)
@@ -117,8 +117,9 @@ def main():
             result = run_mpi(sem, inversion)
             costs = [float(line.split("=")[1]) for line in result.stdout.splitlines() if line.startswith("obj =")]
             assert len(costs) > 1 and costs[-1] < costs[0]
-            assert "Line search failed" not in (Path(tmp) / "iterate.txt").read_text()
-            history = [line.split() for line in (Path(tmp) / "iterate.txt").read_text().splitlines()
+            log = (Path(tmp) / "iterate.txt").read_text()
+            assert "Line search failed" not in log and "Maximum iteration number reached" in log
+            history = [line.split() for line in log.splitlines()
                        if line.split() and line.split()[0].isdigit()]
             assert len(history) == 4 and int(history[-1][0]) == 3
             assert abs(float(history[-1][1])/costs[-1]-1) < 2.e-6

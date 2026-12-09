@@ -1,31 +1,114 @@
 #include "cstd.h"
-#include "opt.h"
-static float quadratic(float *x,float *g) { g[0]=2*(x[0]-3); return (x[0]-3)*(x[0]-3); }
-static float reject(float *x,float *g) { (void)x;g[0]=NAN;return INFINITY; }
-static void check(int ok,const char *msg) { if(!ok) err("optimizer check failed: %s",msg); }
+#include "lbfgsb.h"
+
+/* f = sum (x_i - 3)^2 with minimum at x = 3. */
+static double quadratic(int n, const double *x, double *g, void *context)
+{
+  double f = 0;
+  (void)context;
+  for(int i = 0; i < n; i++){ double d = x[i]-3.; g[i] = 2.*d; f += d*d; }
+  return f;
+}
+/* Coupled f = (x-3)^T A (x-3)/2, A = {{3,1},{1,1}}: one step is not enough. */
+static double coupled(int n, const double *x, double *g, void *context)
+{
+  (void)n; (void)context;
+  double u = x[0]-3., v = x[1]-3.;
+  g[0] = 3.*u+v; g[1] = u+v;
+  return 0.5*(3.*u*u+2.*u*v+v*v);
+}
+/* Trials beyond x[0] > 4 are rejected like CFL-violating models; the first
+   unit step from the origin overshoots into that region. */
+static double clipped(int n, const double *x, double *g, void *context)
+{
+  if(x[0] > 4.){ for(int i = 0; i < n; i++) g[i] = NAN; return INFINITY; }
+  return quadratic(n, x, g, context);
+}
+static double reject(int n, const double *x, double *g, void *context)
+{ (void)x; (void)context; for(int i = 0; i < n; i++) g[i] = NAN; return INFINITY; }
+/* Only the origin is finite; every trial of a descent step is rejected. */
+static double origin_only(int n, const double *x, double *g, void *context)
+{
+  if(x[0] != 0.) return reject(n, x, g, context);
+  return quadratic(n, x, g, context);
+}
+
+static int calls;
+static void count(int n, const double *x, const double *g, const lbfgsb_iteration *info, void *context)
+{
+  (void)x; (void)g; (void)context; (void)n;
+  if(info->nit != calls || info->nfev < 1 || !(info->alpha > 0)) calls = -1;
+  else calls++;
+}
+static void check(int ok,const char *msg)
+{ if(!ok){ fprintf(stderr,"optimizer check failed: %s\n",msg); err("optimizer check failed: %s",msg);} }
+
 int main(void)
 {
-  opt_t o={0}; o.nls=10;o.c1=1.e-4;o.c2=.9;
-  float x=0,g,d=6;o.fk=quadratic(&x,&g);
-  line_search(1,&x,&g,&d,quadratic,&o);
-  check(!o.ls_fail && x==3 && g==0 && o.fk==0 && o.alpha==.5,"unconstrained Wolfe step");
-  float xmin=0,xmax=1;x=0;d=6;o.bound=1;o.xmin=&xmin;o.xmax=&xmax;o.fk=quadratic(&x,&g);
-  line_search(1,&x,&g,&d,quadratic,&o);
-  check(!o.ls_fail && x==1 && o.fk==4,"projected step to bound");
-  x=0;d=6;o.bound=0;o.fk=quadratic(&x,&g);o.nls=2;
-  line_search(1,&x,&g,&d,reject,&o);
-  check(o.ls_fail && x==0 && g==-6 && o.fk==9 && o.alpha==0,"failed trial restores x,g,f");
-  o.nls=1;line_search(1,&x,&g,&d,quadratic,&o);
-  check(o.ls_fail && x==0 && g==-6 && o.fk==9,"exhausted search rejects a step without sufficient decrease");
-  d=-6;line_search(1,&x,&g,&d,quadratic,&o);
-  check(o.ls_fail && x==0,"reject ascent direction");
-  float tiny[2]={1.e-30f,1.e-30f};
-  check(l2norm(2,tiny)>1.e-30f,"norm avoids float multiplication underflow");
-  float sx=0,sy=0,*sk[]={&sx},*yk[]={&sy};o.kpair=1;
-  x=1;g=-1;lbfgs_update(1,&x,&g,sk,yk,&o);
-  check(o.kpair==0,"negative-curvature pair discarded");
-  float q=0,rho=0,alp=0;
-  check(!lbfgs_descent1(1,&g,&q,&rho,&alp,sk,yk,&o) && q==g,"empty L-BFGS history uses gradient");
-  puts("PASS optimizer: Wolfe, projected Armijo, rollback, curvature and small norms");
+  lbfgsb_options o = lbfgsb_default_options();
+  lbfgsb_result r;
+  lbfgsb_status s;
+  double x[2], lower[2], upper[2];
+
+  /* Unbounded Wolfe step: the quadratic minimum is reached exactly and the
+     callback reports the initial point and every accepted step. */
+  x[0] = 0; o.callback = count; calls = 0;
+  s = lbfgsb_minimize(1,x,NULL,NULL,quadratic,NULL,&o,&r);
+  check(s == LBFGSB_CONVERGED_GRADIENT && x[0] == 3 && r.fun == 0 && r.nit == 1,
+        "unconstrained quadratic minimum");
+  check(calls == 2 && r.nfev == 3 && r.n_updates == 1,"callback at start and accepted step");
+
+  /* Projected step onto the active bound. */
+  lower[0] = 0; upper[0] = 1; x[0] = 0; o.callback = NULL;
+  s = lbfgsb_minimize(1,x,lower,upper,quadratic,NULL,&o,&r);
+  check(s == LBFGSB_CONVERGED_GRADIENT && x[0] == 1 && r.fun == 4,"projected step to bound");
+
+  /* A starting point outside the box is projected; equal bounds fix a
+     variable while the other side stays unbounded. */
+  lower[0] = upper[0] = 1; lower[1] = 0; upper[1] = INFINITY; x[0] = -5; x[1] = 0;
+  s = lbfgsb_minimize(2,x,lower,upper,quadratic,NULL,&o,&r);
+  check(s == LBFGSB_CONVERGED_GRADIENT && x[0] == 1 && x[1] == 3 && r.fun == 4,
+        "fixed variable, one-sided bounds and starting projection");
+
+  /* The unit step overshoots and is rejected; the shortened step still
+     reaches the minimum exactly. */
+  x[0] = 0;
+  s = lbfgsb_minimize(1,x,NULL,NULL,clipped,NULL,&o,&r);
+  check(s == LBFGSB_CONVERGED_GRADIENT && x[0] == 3 && r.nit == 1 && r.nfev == 3,
+        "nonfinite trial rejected");
+
+  /* Exhausted search restores x and f of the last accepted point. */
+  x[0] = 0;
+  s = lbfgsb_minimize(1,x,NULL,NULL,origin_only,NULL,&o,&r);
+  check(s == LBFGSB_LINE_SEARCH_FAILED && x[0] == 0 && r.fun == 9 && r.nit == 0,
+        "failed search restores x and f");
+  x[0] = 0;
+  s = lbfgsb_minimize(1,x,NULL,NULL,reject,NULL,&o,&r);
+  check(s == LBFGSB_NONFINITE_INITIAL && x[0] == 0 && r.nfev == 1,"nonfinite initial misfit");
+
+  /* Budgets keep the last accepted point. */
+  o = lbfgsb_default_options(); o.maxfun = 2; x[0] = 0;
+  s = lbfgsb_minimize(1,x,NULL,NULL,quadratic,NULL,&o,&r);
+  check(s == LBFGSB_MAX_EVALUATIONS && x[0] == 0 && r.fun == 9 && r.nfev == 2,
+        "evaluation budget exhausted");
+  o = lbfgsb_default_options(); o.maxiter = 1; o.ftol = o.gtol = 0; x[0] = x[1] = 0;
+  s = lbfgsb_minimize(2,x,NULL,NULL,coupled,NULL,&o,&r);
+  check(s == LBFGSB_MAX_ITERATIONS && r.nit == 1 && r.fun > 0 && r.fun < 27,"iteration limit");
+  x[0] = x[1] = 0;
+  s = lbfgsb_minimize(2,x,NULL,NULL,coupled,NULL,NULL,&r);
+  check(s == LBFGSB_CONVERGED_GRADIENT && fabs(x[0]-3) < 1e-4 && fabs(x[1]-3) < 1e-4,
+        "coupled quadratic converges");
+
+  /* Invalid arguments are rejected before x is touched. */
+  lower[0] = 1; upper[0] = 0; x[0] = 0.5;
+  s = lbfgsb_minimize(1,x,lower,upper,quadratic,NULL,NULL,&r);
+  check(s == LBFGSB_INVALID_ARGUMENT && x[0] == 0.5 && r.nfev == 0,"crossed bounds rejected");
+  o = lbfgsb_default_options(); o.maxcor = 0;
+  s = lbfgsb_minimize(1,x,NULL,NULL,quadratic,NULL,&o,&r);
+  check(s == LBFGSB_INVALID_ARGUMENT,"nonpositive memory rejected");
+  check(lbfgsb_minimize(0,x,NULL,NULL,quadratic,NULL,&o,&r) == LBFGSB_INVALID_ARGUMENT &&
+        lbfgsb_minimize(1,x,NULL,NULL,quadratic,NULL,&o,NULL) == LBFGSB_INVALID_ARGUMENT,
+        "empty problem and missing result rejected");
+  puts("PASS optimizer: L-BFGS-B Wolfe steps, active and fixed bounds, rejected trials, budgets and rollback");
   return 0;
 }

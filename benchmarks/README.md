@@ -111,11 +111,14 @@ meshes reduce the spatial inverse crime; this is still a noise-free, same-solver
 experiment with favorable surrounding illumination, not a realistic field
 survey or independent heterogeneous reference.
 
-Joint logarithmic Vp/Vs inversion uses bounded L-BFGS with projected Armijo,
-20 accepted updates by default, `dr=1`, `computing_box=0`, `nc=40`, `preco=0`,
-unit data weights and no mute or regularization. Vp bounds are 1600–2500 m/s;
-Vs bounds are 750–1250 m/s. Neither held-out shot contributes to the objective
-or its gradient.
+Joint logarithmic Vp/Vs inversion uses bounded L-BFGS, 20 accepted updates by
+default, `dr=1`, `computing_box=0`, `nc=40`, `preco=0`, unit data weights and
+no mute or regularization. Vp bounds are 1600–2500 m/s; Vs bounds are
+750–1250 m/s. Neither held-out shot contributes to the objective or its
+gradient. The retained results and figures were produced with the earlier
+projected-Armijo L-BFGS recorded in their `provenance.json`; the current `src`
+runs L-BFGS-B, so re-running changes trajectories, evaluation counts and the
+reported numbers.
 
 `forward_sem.c` loads the accepted native SEM log(Vp),log(Vs) arrays and calls
 production forward modeling. This avoids errors from a SEM-to-regular-grid

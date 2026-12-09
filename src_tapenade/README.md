@@ -1,14 +1,15 @@
 # Elastic SEM FWI with a complete Tapenade misfit adjoint
 
 `src_tapenade` matches the elastic physics and input formats of `src`.
-The optimizer is independent of differentiation. Tapenade differentiates the
+The optimizer (L-BFGS-B, local copy `lbfgsb.c`) is independent of
+differentiation. Tapenade differentiates the
 **complete per-shot weighted misfit with respect to Vp and Vs**, including
 receiver interpolation, material operators, the full time loop, and binomial
 checkpointing. Density and geometry are fixed.
 
 This guide covers [building and running](#build-and-run), the
 [runtime call tree](#runtime-call-tree), the
-[optimizer and AD boundary](#independent-optimizer-and-ad-boundary),
+[optimizer and AD boundary](#l-bfgs-b-optimizer-and-ad-boundary),
 [checkpointing](#tapenade-binomial-checkpointing),
 [source files and generation](#files-and-reproducible-generation),
 [supported controls](#requirements-and-supported-controls), and
@@ -62,23 +63,22 @@ main()                                                    main.c
 │   │   ├── engine_init()
 │   │   ├── read_data(), setup_data_weight()
 │   │   └── mass_matrix_init()                            cache passive geometry
-│   ├── log_exp_scaling(), [optional] boundx()
-│   ├── fg_fwi(x, g)                                      initial cost and gradient; see below
-│   ├── [mode=1: optimization loop]
-│   │   ├── lbfgs_update(), lbfgs_descent1(), lbfgs_descent2()
-│   │   ├── [optional] precondition()
-│   │   ├── flipsign(), [project direction at bounds]
-│   │   ├── lbfgs_save()
-│   │   ├── line_search(..., fg_fwi, ...)                  opt.c
-│   │   │   └── fg_fwi(x_trial, g_trial)                   repeated trial evaluations
-│   │   └── [write accepted model, gradient and iteration history]
+│   ├── log_exp_scaling(), [optional clip of x into the log-coordinate bounds]
+│   ├── [mode=4: fg_fwi(x, g)]                             one cost/gradient evaluation and diagnostics
+│   ├── [mode=1: lbfgsb_minimize()]                        lbfgsb.c (double precision on xt = x/D)
+│   │   ├── [preco=1: fixed depth-weighted diagonal metric D; bounds divided by D]
+│   │   ├── fwi_objective() → fg_fwi(x, g)                 float log velocities x = D·xt; gradient gt = D·g
+│   │   ├── [generalized Cauchy point, subspace CG, strong-Wolfe line search]
+│   │   └── fwi_iteration()                               rank-0 callback at the start and after each accepted update
+│   │       └── [write param_final, gradient_final, iterate.txt]
 │   └── fg_fwi_close()
 │       └── engine_close()
 └── sim_close(), acq_close(), MPI_Finalize()
 ```
 
-The first optimization iteration uses the negative gradient; later iterations
-use the L-BFGS history. Mode 4 returns after the initial cost/gradient evaluation
+Mode 1 hands the log-velocity vector to L-BFGS-B: the first step is a projected
+steepest-descent step with a strong-Wolfe line search, later iterations use
+the L-BFGS history. Mode 4 returns after the initial cost/gradient evaluation
 and output. The complete callback and generated reverse path are:
 
 ```text
@@ -118,22 +118,30 @@ above are selected by the binomial runtime, rather than executed in a fixed
 sequence. The optimizer calls only `fg_fwi`; all reverse propagation and
 checkpoint actions stay inside the generated whole-objective reverse.
 
-## Independent optimizer and AD boundary
+## L-BFGS-B optimizer and AD boundary
 
 ```mermaid
 flowchart TD
-  A[do_fwi: L-BFGS, bounds, line search] --> B[fg_fwi: optimizer callback]
-  B --> C[sem_objective: primal scalar misfit]
-  B --> D[sem_objective_b: whole-misfit reverse]
-  D --> E[Tapenade-generated binomial schedule and replay]
-  E --> F[Generated receiver, time-step and material derivatives]
-  B --> G[MPI shot sum and optimizer coordinate scaling]
+  A[lbfgsb_minimize: L-BFGS-B, bounds, line search] --> B[do_fwi: fwi_objective, double/float adapter]
+  B --> C[fg_fwi: optimizer callback]
+  C --> D[sem_objective: primal scalar misfit]
+  C --> E[sem_objective_b: whole-misfit reverse]
+  E --> F[Tapenade-generated binomial schedule and replay]
+  F --> G[Generated receiver, time-step and material derivatives]
+  C --> H[MPI shot sum and optimizer coordinate scaling]
 ```
 
-`do_fwi.c` follows the independent optimizer framework from `src` and uses the
-local `opt.c`. Its callback accepts a model vector and returns a scalar
-cost plus gradient. Parameter bounds, trial rejection, preconditioning and
-line-search decisions remain outside AD.
+`do_fwi.c` is the same L-BFGS-B driver as in `src`, linked against the local
+copy `lbfgsb.c` of the standalone `demo_lbfgsb` solver (unchanged). The solver
+runs in double precision on the log-velocity vector; the callback `fwi_objective`
+accepts that vector, converts it to the float vector of `fg_fwi` (applying the
+optional fixed depth-weighted diagonal metric of `preco=1`) and scales the
+gradient back. Parameter bounds, trial rejection, preconditioning and
+line-search decisions remain outside AD. Bounds are enforced by the generalized
+Cauchy point and the subspace minimization; a nonphysical or CFL-violating trial
+returns a nonfinite misfit and is rejected by the line search. Stopping uses
+`niter`, `nls`, `ftol` and `gtol` as in `src`; the legacy `tol`, `c1` and `c2`
+are parsed but ignored.
 
 `fg_fwi.c` converts logarithmic optimizer coordinates to physical velocities,
 validates the model, calls the primal and **one whole-objective reverse routine**,
@@ -197,8 +205,8 @@ expressions stay in the differentiated primal step, preserving numerical order.
 
 | File | Responsibility |
 |---|---|
-| `main.c`, `do_fwi.c` | Dispatch and independent optimization framework |
-| `opt.c`, `cstd.c` | Local optimizer and allocation/argument utilities |
+| `main.c`, `do_fwi.c` | Dispatch and the L-BFGS-B driver (bounds, optional depth metric, iteration log) |
+| `lbfgsb.c`, `cstd.c` | Local copy of the standalone L-BFGS-B solver (unchanged) and allocation/argument utilities |
 | `sim_init_close.c`, `acq_init_close.c`, `mesh_init_proj.c`, `langrange_gll.c` | Local simulation, acquisition, mesh and GLL setup |
 | `timestepping.c`, `apply_abc.c`, `setup_rho_cij.c`, `mass_matrix_init.c` | Local primal expressions and material/geometry setup |
 | `read_write_data.c`, `setup_data_weight.c`, `extract_wavefield.c` | Local data I/O, weights and receiver sampling |
@@ -211,12 +219,13 @@ expressions stay in the differentiated primal step, preserving numerical order.
 | `repair_generated.py` | Reproducible C storage/API fixes for Tapenade 3.16 |
 | `prepare_runtime.py` | Create the local alignment-safe `adStack.c` runtime copy |
 | `generated/` | Reviewable primal kernels, generated adjoints, repair counts and diagnostics |
-| `tests/` | Whole-objective Taylor tests, runtime instrumentation and FWI regression |
+| `tests/` | Whole-objective Taylor tests, L-BFGS-B unit test, runtime instrumentation and FWI regression |
 
 The material primal assembles density mass using cached geometric Jacobians;
 stiffness, boundary corrections and the time-step expressions come from the
-local C files. These and the geometry, acquisition, I/O and optimizer utilities
-were copied from `src` and are now maintained independently. Builds and AD
+local C files. These and the geometry, acquisition and I/O utilities
+were copied from `src` and are now maintained independently; `lbfgsb.c` is an
+unchanged copy of the `demo_lbfgsb` solver that `src` uses as well. Builds and AD
 generation read only `src_tapenade`, the shared `include` headers and installed
 dependencies.
 
@@ -298,7 +307,9 @@ build options and `TEST_CFLAGS` for regression compiler options.
 Supported modes are `0` (forward), `1` (FWI) and `4` (gradient). Use `idxpar=1`,
 `idxpar=2` or `idxpar=1,2`; density inversion is explicitly rejected. Existing
 weighting, mutes, component selection, source mechanisms, bounds and
-preconditioning remain available. Nonflat surfaces retain the requirement
+preconditioning remain available. The optimizer controls are those of `src`:
+`niter`, `nls` (default 20), `npair`, `ftol`, `gtol`, `bound` and `preco`;
+the legacy `tol`, `c1` and `c2` are accepted but ignored. Nonflat surfaces retain the requirement
 `freesurf=1 computing_box=0`. With `computing_box=1`, integer element selections
 are held fixed during differentiation, as in `src`; the selection itself can
 be nonsmooth when velocity changes. Source, geometry and attenuation inversion
@@ -310,7 +321,8 @@ objective scaling as the original FWI workflow in mode 1. Mode 4 is unscaled.
 
 ## Validation
 
-Validation recorded on 2026-11-15. `make check` regenerates the
+Validation recorded on 2026-11-15; the optimizer rows were re-run on
+2026-12-10 after switching to L-BFGS-B. `make check` regenerates the
 full-tape reference in a temporary directory and removes the test outputs
 when finished. MPI must be allowed to open local sockets.
 
@@ -344,7 +356,8 @@ active. No sanitizer error remained in the final run.
 | `nt=1`, `nsnap=0` | Matches generated full-tape reference |
 | Mixed force/moment sources and individual x/z data components | Pass, including weights and a zero-width mute taper |
 | Two distinct MPI shots with nonflat topography | Generated/full-tape equality, Taylor tests and preserved surface input pass |
-| Independent L-BFGS, joint Vp/Vs, three updates, two topographic shots | Final/initial objective 0.05999753, both bounded and unbounded, preconditioning enabled |
+| L-BFGS-B unit test: strong-Wolfe step, active and fixed bounds, rejected nonfinite trials, failed-search rollback, budgets | Passes under ASan/UBSan |
+| L-BFGS-B, joint Vp/Vs, three updates, two topographic shots | Final/initial objective 0.06864843, both bounded and unbounded, preconditioning enabled (0.05999753 with the former optimizer) |
 | Invalid density controls, sampled gradients, inconsistent/excessive snapshot budgets | Rejected explicitly |
 
 The executable links the generated `sem_objective_b`, `misfit_step_b` and

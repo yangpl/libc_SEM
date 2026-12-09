@@ -5,7 +5,7 @@ TAPENADE ?= $(TAPENADE_HOME)/bin/tapenade
 ADKIT = $(TAPENADE_HOME)/ADFirstAidKit
 CPPFLAGS += -I../include -I. -I$(ADKIT)
 LDLIBS += -lfftw3 -lm -lpthread
-CORE = cstd opt acq_init_close sim_init_close mesh_init_proj langrange_gll \
+CORE = cstd lbfgsb acq_init_close sim_init_close mesh_init_proj langrange_gll \
   mass_matrix_init setup_rho_cij examine_dt_dx computing_box timestepping \
   apply_abc extract_wavefield read_write_data setup_data_weight log_exp_scaling
 LOCAL = main do_fwi do_modeling fg_fwi engine sem_objective

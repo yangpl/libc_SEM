@@ -109,12 +109,48 @@ float fg_fwi(float *x,float *g)
 }
 
 
+static float node_depth(int i1, int i2)
+/*< depth of SEM node (i1,i2), interpolated from its element corners >*/
+{
+  int ie2 = i2/sim->N, igll2 = i2%sim->N;
+  int ie1 = i1/sim->N, igll1 = i1%sim->N;
+  float z0,z1,z2,z3,wz,wx;
+
+  if(i2 == sim->ng2-1){ ie2 = sim->ne2-1; igll2 = sim->N; }
+  wx = 0.5*(sim->xi[igll2]+1.);
+  if(i1 == sim->ng1-1){ ie1 = sim->ne1-1; igll1 = sim->N; }
+  wz = 0.5*(sim->xi[igll1]+1.);
+
+  z0 = sim->coord[ie2][ie1][0][0];
+  z1 = sim->coord[ie2][ie1][1][0];
+  z2 = sim->coord[ie2][ie1][2][0];
+  z3 = sim->coord[ie2][ie1][3][0];
+
+  return z0*(1.-wz)*(1.-wx)+z1*wz*(1.-wx)+z2*wz*wx+z3*(1.-wz)*wx;
+}
+
+
+void precondition_weights(int n, double *w)
+/*< positive depth weights w = max(d1, depth - zmin) of the preconditioner,
+    ordered like the optimizer vector; mode 1 uses them as the fixed diagonal
+    metric of L-BFGS-B (see do_fwi.c) >*/
+{
+  int i1, i2, j, ipar;
+
+  if(n != fwi->n) err("precondition_weights: length differs from the parameter vector");
+  j = 0;
+  for(ipar=0; ipar<fwi->npar; ++ipar){
+    for(i2=0; i2<sim->ng2; i2++){
+      for(i1=0; i1<sim->ng1; i1++) w[j++] = MAX(sim->d1, node_depth(i1, i2)-acq->zmin);
+    }
+  }
+}
+
+
 void precondition(float *x)
 /*< precondition vector x of size n >*/
 {
   int i1, i2, j, ipar;
-  int ie2,igll2,ie1,igll1;
-  float z0,z1,z2,z3,z,wz,wx;
   double s1, s2, scaling;
 
   for(s1=0.0,j=0; j<fwi->n; ++j) s1 += (double)x[j]*x[j];
@@ -123,30 +159,8 @@ void precondition(float *x)
   j = 0;
   for(ipar=0; ipar<fwi->npar; ++ipar){
     for(i2=0; i2<sim->ng2; i2++){
-      ie2 = i2/sim->N;
-      igll2 = i2%sim->N;
-      if(i2 == sim->ng2-1){ ie2 = sim->ne2-1; igll2 = sim->N; }
-      wx = 0.5*(sim->xi[igll2]+1.);
-
       for(i1=0; i1<sim->ng1; i1++){
-	ie1 = i1/sim->N;
-	igll1 = i1%sim->N;
-	if(i1 == sim->ng1-1){ ie1 = sim->ne1-1; igll1 = sim->N; }
-	wz = 0.5*(sim->xi[igll1]+1.);
-
-	z0 = sim->coord[ie2][ie1][0][0]; 
-	z1 = sim->coord[ie2][ie1][1][0]; 
-	z2 = sim->coord[ie2][ie1][2][0]; 
-	z3 = sim->coord[ie2][ie1][3][0]; 
-	/* x0 = sim->coord[ie2][ie1][0][1];  */
-	/* x1 = sim->coord[ie2][ie1][1][1];  */
-	/* x2 = sim->coord[ie2][ie1][2][1];  */
-	/* x3 = sim->coord[ie2][ie1][3][1];  */
-
-	z = z0*(1.-wz)*(1.-wx)+z1*wz*(1.-wx)+z2*wz*wx+z3*(1.-wz)*wx;
-	//x = x0*(1.-wz)*(1.-wx)+x1*wz*(1.-wx)+x2*wz*wx+x3*(1.-wz)*wx;
-
-	x[j++] *= MAX(sim->d1, z-acq->zmin);
+	x[j++] *= MAX(sim->d1, node_depth(i1, i2)-acq->zmin);
       }
     }
   }/* end for ipar */

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Whole-misfit AD: sanitizers, finite differences, generated full-tape reference,
-Tapenade schedule instrumentation, forward parity and independent optimizer FWI.
+Tapenade schedule instrumentation, forward parity and L-BFGS-B FWI.
 """
 import concurrent.futures
 import argparse
@@ -16,7 +16,7 @@ import numpy as np
 
 HERE=Path(__file__).resolve().parents[1]
 ROOT=HERE.parent
-CORE='cstd opt acq_init_close sim_init_close mesh_init_proj langrange_gll mass_matrix_init setup_rho_cij examine_dt_dx computing_box timestepping apply_abc extract_wavefield read_write_data setup_data_weight log_exp_scaling'.split()
+CORE='cstd lbfgsb acq_init_close sim_init_close mesh_init_proj langrange_gll mass_matrix_init setup_rho_cij examine_dt_dx computing_box timestepping apply_abc extract_wavefield read_write_data setup_data_weight log_exp_scaling'.split()
 LOCAL='do_fwi do_modeling fg_fwi engine sem_objective'.split()
 
 
@@ -46,7 +46,7 @@ def main():
         sources=[*[HERE/f'{name}.c' for name in CORE],
                  *[HERE/f'{name}.c' for name in LOCAL],
                  HERE/'generated/sem_step.c',HERE/'generated/sem_material.c',
-                 runtime,adkit/'adBinomial.c', HERE/'main.c',HERE/'tests/test_gradient.c',
+                 runtime,adkit/'adBinomial.c', HERE/'main.c',HERE/'tests/test_gradient.c',HERE/'tests/test_optimizer.c',
                  *[HERE/'generated'/f'{name}_b.c' for name in ('sem_objective','sem_step','sem_material')],
                  *[full/f'{name}_b.c' for name in ('sem_objective','sem_step','sem_material')]]
         objects={src:build/f'{i}_{src.stem}.o' for i,src in enumerate(sources)}
@@ -55,13 +55,16 @@ def main():
             if proc.returncode: raise RuntimeError(proc.stdout+proc.stderr)
         with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
             list(pool.map(compile_one,sources))
-        common=[str(objects[p]) for p in sources if p not in [HERE/'main.c',HERE/'tests/test_gradient.c'] and not p.name.endswith('_b.c')]
-        sem=tmp/'sem2d'; full_sem=tmp/'sem2d_full'; gradient=tmp/'test_gradient'
+        tests=[HERE/'main.c',HERE/'tests/test_gradient.c',HERE/'tests/test_optimizer.c']
+        common=[str(objects[p]) for p in sources if p not in tests and not p.name.endswith('_b.c')]
+        sem=tmp/'sem2d'; full_sem=tmp/'sem2d_full'; gradient=tmp/'test_gradient'; optimizer=tmp/'test_optimizer'
         for exe,entry,ad_dir,extra in ((sem,HERE/'main.c',HERE/'generated',[]),
                 (full_sem,HERE/'main.c',full,[]),
                 (gradient,HERE/'tests/test_gradient.c',HERE/'generated',['-Wl,--wrap=adBinomial_next'])):
             adj=[str(objects[ad_dir/f'{name}_b.c']) for name in ('sem_objective','sem_step','sem_material')]
             subprocess.run(['mpicc',*flags,str(objects[entry]),*common,*adj,*extra,'-lfftw3','-lm','-lpthread','-o',str(exe)],check=True)
+        subprocess.run(['mpicc',*flags,str(objects[HERE/'tests/test_optimizer.c']),
+                        objects[HERE/'cstd.c'],objects[HERE/'lbfgsb.c'],'-lm','-o',str(optimizer)],check=True)
         env=dict(os.environ,ASAN_OPTIONS='detect_leaks=0')
         def run(exe,extra,ranks=1,ok=True):
             cmd=[str(exe),*args,*extra]
@@ -93,6 +96,8 @@ def main():
                 print(f'PASS external reference gradient L2={error:.6g}',flush=True)
             assert cost(out.stdout)==cost(tape.stdout)
             print('PASS generated full-tape objective/gradient bitwise equal',flush=True)
+        args=write_case(tmp)
+        run(optimizer,[])
         for free,box in ((0,0),(1,0),(1,1)):
             args=write_case(tmp)
             flags_case=[f'freesurf={free}',f'computing_box={box}']
@@ -140,8 +145,9 @@ def main():
             values=[float(line.split('=')[1]) for line in out.stdout.splitlines() if line.startswith('obj =')]
             history=(tmp/'iterate.txt').read_text()
             rows=[line for line in history.splitlines() if line.split() and line.split()[0].isdigit()]
-            assert len(rows)==4 and values[-1]<values[0] and 'Line search failed' not in history
-            print(f'PASS independent optimizer, two-shot joint FWI bound={bounds}: objective ratio={values[-1]/values[0]:.7g}',flush=True)
+            assert len(rows)==4 and values[-1]<values[0]
+            assert 'Line search failed' not in history and 'Maximum iteration number reached' in history
+            print(f'PASS L-BFGS-B optimizer, two-shot joint FWI bound={bounds}: objective ratio={values[-1]/values[0]:.7g}',flush=True)
         # Reject unsupported inversion controls and runtime budgets explicitly.
         for invalid in (['idxpar=0'],['nc=0'],['nc=99'],['dr=2'],['nsnap=2']):
             keys={p.split('=')[0] for p in invalid}
