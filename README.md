@@ -57,7 +57,7 @@ are included below, alongside the original solver documentation.
     - [Scope and reproducibility](#scope-and-reproducibility)
 - [Troubleshooting and remaining work](#troubleshooting-and-remaining-work)
 - [Glossary](#glossary)
-- [References and author](#references-and-author)
+- [References](#references)
 
 ## Choose an implementation
 
@@ -1277,7 +1277,7 @@ RTM/source estimation and publication-level performance claims are not establish
 | full tape | Reverse AD with no checkpointing, used only as a test reference |
 | full storage | `src` checkpointing with enough slots to retain all `dr`-spaced states |
 
-## References and author
+## References
 
 1. Komatitsch, D., and Vilotte, J.-P. The spectral element method: An efficient
    tool to simulate the seismic response of 2D and 3D geological structures.
